@@ -258,6 +258,7 @@
     }
     .ic svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
     .body { flex: 1; min-width: 0; }
+    .cell.hidden { display: none; }
     .cell label { display: block; font-size: 13px; color: var(--muted); transition: color 0.15s; }
     .cell:focus-within label { color: var(--brand-ink); }
     .cell input,
@@ -491,6 +492,14 @@
         <div class="body">
           <label for="login">Логин</label>
           <input id="login" name="login" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="ivanov.i">
+          <div class="error"></div>
+        </div>
+      </div>
+      <div class="cell hidden" data-field="current_password" id="currentPasswordCell">
+        <span class="ic"><svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/><path d="M12 15v2"/></svg></span>
+        <div class="body">
+          <label for="current_password">Текущий пароль</label>
+          <input id="current_password" name="current_password" type="password" autocomplete="current-password" placeholder="Введите текущий пароль">
           <div class="error"></div>
         </div>
       </div>
@@ -793,7 +802,8 @@
         group_name: form.group_name.value.trim(),
         course: state.course,
         login: form.login.value.trim(),
-        password: form.password.value
+        password: form.password.value,
+        current_password: form.current_password.value
       };
       const messages = {
         full_name: 'Введите фамилию и имя',
@@ -809,6 +819,9 @@
       Object.keys(checks).forEach(k => {
         if (!checks[k]()) errors[k] = messages[k];
       });
+      if (state.hasPassword && form.password.value && !form.current_password.value) {
+        errors.current_password = 'Введите текущий пароль';
+      }
       return { values, errors };
     }
 
@@ -891,6 +904,9 @@
           setTimeout(() => { window.location.href = '/cabinet'; }, 800);
         } else {
           showToast(data.error || 'Не удалось сохранить', true);
+          if (data.error && state.hasPassword && form.password.value && /парол/i.test(data.error)) {
+            showError('current_password', data.error);
+          }
           if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('error');
         }
       } catch (err) {
@@ -919,7 +935,10 @@
           lastPhoneDigits = form.phone.value.replace(/\D/g, '').length;
           if (data.login) form.login.value = data.login;
           state.hasPassword = !!data.has_password;
-          if (state.hasPassword) form.password.placeholder = 'Оставьте пустым, чтобы не менять';
+          if (state.hasPassword) {
+            form.password.placeholder = 'Оставьте пустым, чтобы не менять';
+            document.getElementById('currentPasswordCell').classList.remove('hidden');
+          }
           if (!data.full_name && tgUser) {
             form.full_name.value = [tgUser.last_name, tgUser.first_name].filter(Boolean).join(' ');
           }

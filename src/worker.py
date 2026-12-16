@@ -306,6 +306,8 @@ def save_profile():
     login = str(data.get('login', '')).strip().lower()
     raw_password = data.get('password')
     password = raw_password if isinstance(raw_password, str) else ''
+    raw_current = data.get('current_password')
+    current_password = raw_current if isinstance(raw_current, str) else ''
 
     if not all(values.values()) or not login:
         return jsonify({'ok': False, 'error': 'Заполните все поля'}), 400
@@ -332,6 +334,11 @@ def save_profile():
     if password:
         if not 8 <= len(password) <= 72:
             return jsonify({'ok': False, 'error': 'Пароль должен быть от 8 до 72 символов'}), 400
+        if existing_hash:
+            if not current_password:
+                return jsonify({'ok': False, 'error': 'Введите текущий пароль'}), 400
+            if not _verify_password(current_password, existing_hash):
+                return jsonify({'ok': False, 'error': 'Неверный текущий пароль'}), 400
         password_hash = _hash_password(password)
     elif existing_hash:
         password_hash = existing_hash
