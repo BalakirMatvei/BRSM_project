@@ -815,11 +815,11 @@ body { letter-spacing: -0.005em; }
     .medal .lock { right: auto; left: 8px; }
     .medal-menu-btn {
       position: absolute;
-      top: 4px;
-      right: 2px;
+      top: -2px;
+      right: -4px;
       z-index: 2;
-      width: 44px;
-      height: 44px;
+      width: 56px;
+      height: 56px;
       display: grid;
       place-items: center;
       padding: 0;
@@ -1336,17 +1336,24 @@ body { letter-spacing: -0.005em; }
 
     if (!reduceMotion) {
       grid.addEventListener('pointermove', e => {
-        const menuBtn = e.target.closest('.medal-menu-btn');
-        if (menuBtn) {
-          // у кнопки «три точки» карточка не должна наклоняться и уходить из-под курсора
-          const m = menuBtn.closest('.medal');
-          if (activeMedal && activeMedal !== m) resetMedal(activeMedal);
-          resetMedal(m);
-          activeMedal = null;
-          menuHoverMedal = m;
-          return;
+        const hovered = e.target.closest('.medal');
+        if (hovered) {
+          // расширенная нечувствительная зона вокруг кнопки «три точки»
+          const btn = hovered.querySelector('.medal-menu-btn');
+          if (btn) {
+            const b = btn.getBoundingClientRect();
+            const pad = 16;
+            if (e.clientX >= b.left - pad && e.clientX <= b.right + pad &&
+                e.clientY >= b.top - pad && e.clientY <= b.bottom + pad) {
+              if (activeMedal && activeMedal !== hovered) resetMedal(activeMedal);
+              resetMedal(hovered);
+              activeMedal = null;
+              menuHoverMedal = hovered;
+              return;
+            }
+          }
         }
-        const m = e.target.closest('.medal');
+        const m = hovered;
         if (!m) return;
         if (menuHoverMedal && menuHoverMedal !== m) resetMedal(menuHoverMedal);
         menuHoverMedal = null;
