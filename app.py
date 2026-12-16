@@ -41,6 +41,11 @@ def cabinet():
     return render_template('cabinet.html')
 
 
+@app.route('/login')
+def login():
+    return render_template('login.html')
+
+
 @app.get('/api/profile/<int:tg_id>')
 def get_profile(tg_id):
     with db() as conn:

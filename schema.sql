@@ -15,3 +15,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_brsm_ticket
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_login
     ON profiles (login);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    tg_id INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_sessions_tg_id
+    ON sessions (tg_id);

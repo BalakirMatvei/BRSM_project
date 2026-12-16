@@ -52,6 +52,7 @@
     .top { margin: 4px 4px 18px; }
     .top h1 { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
     .top p { margin: 4px 0 0; font-size: 15px; color: var(--muted); }
+    .switch-link { display: inline-block; margin-top: 8px; font-size: 14px; font-weight: 600; color: var(--brand-ink); text-decoration: none; }
 
     .pass-wrap {
       --rx: 0deg;
@@ -358,6 +359,7 @@
   <header class="top">
     <h1>Регистрация</h1>
     <p id="hello">Ваш членский билет и контакты для связи</p>
+    <a class="switch-link" href="/login">Уже есть аккаунт? Войти</a>
   </header>
 
   <div class="pass-wrap" id="passWrap">
@@ -510,8 +512,11 @@
       tg.expand();
     }
     const initData = (tg && tg.initData) || '';
-    const inTelegram = !!initData;
-    const authHeaders = () => ({ 'Authorization': 'tma ' + initData });
+    let savedToken = '';
+    try { savedToken = localStorage.getItem('brsm_token') || ''; } catch (err) {}
+    const authHeader = initData ? 'tma ' + initData : (savedToken ? 'Bearer ' + savedToken : '');
+    const hasAuth = !!authHeader;
+    const authHeaders = () => ({ 'Authorization': authHeader });
 
     const theme = (tg && tg.colorScheme) ||
       (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
@@ -527,7 +532,7 @@
 
     if (tgUser && tgUser.first_name) {
       document.getElementById('hello').textContent = 'Здравствуйте, ' + tgUser.first_name;
-    } else if (!inTelegram) {
+    } else if (!hasAuth) {
       document.getElementById('hello').textContent = 'Откройте приложение через Telegram';
     }
 
@@ -795,7 +800,7 @@
 
     form.addEventListener('submit', async e => {
       e.preventDefault();
-      if (!inTelegram) {
+      if (!hasAuth) {
         showToast('Откройте приложение через Telegram', true);
         return;
       }
@@ -832,12 +837,12 @@
       } catch (err) {
         showToast('Нет соединения. Попробуйте ещё раз', true);
       } finally {
-        saveBtn.disabled = !inTelegram;
+        saveBtn.disabled = !hasAuth;
         saveBtn.textContent = 'Сохранить';
       }
     });
 
-    if (inTelegram) {
+    if (hasAuth) {
       fetch('/api/profile', { headers: authHeaders() })
         .then(r => {
           if (!r.ok) throw new Error('HTTP ' + r.status);

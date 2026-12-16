@@ -244,6 +244,11 @@
       transition: transform 0.1s, opacity 0.15s;
     }
     .btn:active { transform: scale(0.98); }
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--ink);
+      box-shadow: inset 0 0 0 1px var(--line);
+    }
 
     .state {
       display: flex;
@@ -271,8 +276,9 @@
   <div class="state" id="stateLoad">Загружаем данные…</div>
 
   <div class="state hidden" id="stateGate">
-    <strong>Откройте приложение через Telegram</strong>
-    <span>Личный кабинет доступен только внутри Telegram.</span>
+    <strong>Требуется вход</strong>
+    <span>Откройте приложение через Telegram или войдите по логину и паролю.</span>
+    <a class="btn" href="/login">Войти</a>
   </div>
 
   <div class="state hidden" id="stateEmpty">
@@ -368,6 +374,7 @@
     </div>
 
     <a class="btn" href="/register">Редактировать данные</a>
+    <button type="button" class="btn btn-secondary hidden" id="logout">Выйти</button>
   </main>
 
   <script>
@@ -377,6 +384,12 @@
       tg.expand();
     }
     const initData = (tg && tg.initData) || '';
+    const isTelegramAuth = !!initData;
+    function getToken() {
+      try { return localStorage.getItem('brsm_token') || ''; } catch (err) { return ''; }
+    }
+    let token = getToken();
+    let authHeader = initData ? 'tma ' + initData : (token ? 'Bearer ' + token : '');
     const theme = (tg && tg.colorScheme) ||
       (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
     document.documentElement.dataset.theme = theme;
@@ -445,14 +458,19 @@
     }
 
     async function loadProfile() {
-      if (!initData) {
+      if (!authHeader) {
         show('stateGate');
         return;
       }
       show('stateLoad');
       try {
-        const r = await fetch('/api/profile', { headers: { Authorization: 'tma ' + initData } });
+        const r = await fetch('/api/profile', { headers: { Authorization: authHeader } });
         if (r.status === 401) {
+          if (!isTelegramAuth) {
+            try { localStorage.removeItem('brsm_token'); } catch (err) {}
+            token = '';
+            authHeader = '';
+          }
           show('stateGate');
           return;
         }
@@ -468,6 +486,17 @@
         show('stateError');
       }
     }
+
+    const logoutBtn = document.getElementById('logout');
+    if (!isTelegramAuth && token) logoutBtn.classList.remove('hidden');
+    logoutBtn.addEventListener('click', async () => {
+      logoutBtn.disabled = true;
+      try {
+        await fetch('/api/logout', { method: 'POST', headers: { Authorization: authHeader } });
+      } catch (err) {}
+      try { localStorage.removeItem('brsm_token'); } catch (err) {}
+      window.location.href = '/login';
+    });
 
     document.getElementById('retry').addEventListener('click', loadProfile);
     loadProfile();

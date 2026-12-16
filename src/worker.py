@@ -18,6 +18,7 @@ app.json.sort_keys = False
 FIELDS = ['full_name', 'course', 'group_name', 'specialty', 'brsm_ticket', 'phone']
 INIT_DATA_MAX_AGE = 24 * 60 * 60  # initData старше суток не принимаем
 PBKDF2_ITERATIONS = 120_000
+SESSION_TTL = 30 * 24 * 60 * 60  # сессия по логину/паролю живёт 30 дней
 
 
 def _env():
@@ -64,12 +65,26 @@ def _verify_init_data(init_data, bot_token):
 
 
 def _current_tg_id():
-    """tg_id берётся только из проверенного заголовка Authorization: tma <initData>."""
+    """tg_id из проверенного initData (tma) или активной сессии (Bearer)."""
     header = request.headers.get('Authorization', '')
-    if not header.startswith('tma '):
-        return None
-    bot_token = str(getattr(_env(), 'BOT_TOKEN', '') or '')
-    return _verify_init_data(header[4:].strip(), bot_token)
+    if header.startswith('tma '):
+        bot_token = str(getattr(_env(), 'BOT_TOKEN', '') or '')
+        return _verify_init_data(header[4:].strip(), bot_token)
+    if header.startswith('Bearer '):
+        token = header[7:].strip()
+        if not token:
+            return None
+        token_hash = hashlib.sha256(token.encode('utf-8')).hexdigest()
+        row = run_sync(
+            _db()
+            .prepare('SELECT tg_id FROM sessions WHERE token_hash = ? AND expires_at > ?')
+            .bind(token_hash, int(time.time()))
+            .first()
+        )
+        if row is None:
+            return None
+        return getattr(row, 'tg_id', None)
+    return None
 
 
 def _clean(value):
@@ -95,6 +110,23 @@ def _hash_password(password):
     return f'pbkdf2_sha256${PBKDF2_ITERATIONS}${salt.hex()}${digest.hex()}'
 
 
+def _verify_password(password, stored):
+    try:
+        algo, iterations, salt_hex, digest_hex = str(stored).split('$')
+        if algo != 'pbkdf2_sha256':
+            return False
+        salt = bytes.fromhex(salt_hex)
+        expected = bytes.fromhex(digest_hex)
+        actual = hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), salt, int(iterations))
+        return hmac.compare_digest(actual, expected)
+    except (ValueError, TypeError):
+        return False
+
+
+def _token_hash(token):
+    return hashlib.sha256(token.encode('utf-8')).hexdigest()
+
+
 @app.errorhandler(HTTPException)
 def _http_error(err):
     return jsonify({'ok': False, 'error': err.name}), err.code
@@ -108,6 +140,52 @@ def _unhandled_error(_err):
 @app.get('/healthz')
 def healthz():
     return jsonify({'status': 'ok'})
+
+
+@app.post('/api/login')
+def login():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        data = {}
+    login_name = str(data.get('login', '')).strip().lower()
+    raw_password = data.get('password')
+    password = raw_password if isinstance(raw_password, str) else ''
+
+    if not login_name or not password:
+        return jsonify({'ok': False, 'error': 'Введите логин и пароль'}), 400
+
+    row = run_sync(
+        _db()
+        .prepare('SELECT tg_id, password_hash FROM profiles WHERE login = ?')
+        .bind(login_name)
+        .first()
+    )
+    stored_hash = getattr(row, 'password_hash', None) if row is not None else None
+    if not stored_hash or not _verify_password(password, stored_hash):
+        return jsonify({'ok': False, 'error': 'Неверный логин или пароль'}), 401
+
+    now = int(time.time())
+    token = secrets.token_urlsafe(32)
+    run_sync(_db().prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(now).run())
+    run_sync(
+        _db()
+        .prepare('INSERT INTO sessions (token_hash, tg_id, expires_at) VALUES (?, ?, ?)')
+        .bind(_token_hash(token), getattr(row, 'tg_id'), now + SESSION_TTL)
+        .run()
+    )
+    return jsonify({'ok': True, 'token': token})
+
+
+@app.post('/api/logout')
+def logout():
+    header = request.headers.get('Authorization', '')
+    if header.startswith('Bearer '):
+        token = header[7:].strip()
+        if token:
+            run_sync(
+                _db().prepare('DELETE FROM sessions WHERE token_hash = ?').bind(_token_hash(token)).run()
+            )
+    return jsonify({'ok': True})
 
 
 @app.get('/api/profile')
@@ -202,6 +280,9 @@ def save_profile():
             .bind(*params)
             .run()
         )
+        if password:
+            # при смене пароля старые сессии по паролю становятся недействительными
+            run_sync(_db().prepare('DELETE FROM sessions WHERE tg_id = ?').bind(tg_id).run())
     except Exception as exc:
         text = str(exc)
         if 'UNIQUE' in text.upper():
