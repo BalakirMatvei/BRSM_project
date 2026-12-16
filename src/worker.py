@@ -34,6 +34,8 @@ FACULTIES = {
 INIT_DATA_MAX_AGE = 24 * 60 * 60  # initData старше суток не принимаем
 PBKDF2_ITERATIONS = 120_000
 SESSION_TTL = 30 * 24 * 60 * 60  # сессия по логину/паролю живёт 30 дней
+MAX_LOGIN_ATTEMPTS = 5
+LOGIN_LOCK_SECONDS = 15 * 60  # блокировка после 5 неудачных попыток — 15 минут
 
 
 def _env():
@@ -169,6 +171,30 @@ def login():
     if not login_name or not password:
         return jsonify({'ok': False, 'error': 'Введите логин и пароль'}), 400
 
+    now = int(time.time())
+    attempts = run_sync(
+        _db()
+        .prepare('SELECT failed_count, locked_until FROM login_attempts WHERE login = ?')
+        .bind(login_name)
+        .first()
+    )
+    failed_count = 0
+    if attempts is not None:
+        locked_until = int(getattr(attempts, 'locked_until', 0) or 0)
+        if locked_until > now:
+            minutes = max(1, (locked_until - now + 59) // 60)
+            response = jsonify({
+                'ok': False,
+                'error': f'Слишком много попыток входа. Повторите через {minutes} мин.',
+            })
+            response.headers['Retry-After'] = str(locked_until - now)
+            return response, 429
+        if locked_until:
+            # срок блокировки истёк — начинаем счёт заново
+            run_sync(_db().prepare('DELETE FROM login_attempts WHERE login = ?').bind(login_name).run())
+        else:
+            failed_count = int(getattr(attempts, 'failed_count', 0) or 0)
+
     row = run_sync(
         _db()
         .prepare('SELECT tg_id, password_hash FROM profiles WHERE login = ?')
@@ -177,9 +203,50 @@ def login():
     )
     stored_hash = getattr(row, 'password_hash', None) if row is not None else None
     if not stored_hash or not _verify_password(password, stored_hash):
-        return jsonify({'ok': False, 'error': 'Неверный логин или пароль'}), 401
+        failed_count += 1
+        if failed_count >= MAX_LOGIN_ATTEMPTS:
+            locked_until = now + LOGIN_LOCK_SECONDS
+            run_sync(
+                _db()
+                .prepare(
+                    """
+                    INSERT INTO login_attempts (login, failed_count, locked_until)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(login) DO UPDATE SET
+                        failed_count = excluded.failed_count,
+                        locked_until = excluded.locked_until
+                    """
+                )
+                .bind(login_name, failed_count, locked_until)
+                .run()
+            )
+            response = jsonify({
+                'ok': False,
+                'error': 'Слишком много попыток входа. Повторите через 15 мин.',
+            })
+            response.headers['Retry-After'] = str(LOGIN_LOCK_SECONDS)
+            return response, 429
+        run_sync(
+            _db()
+            .prepare(
+                """
+                INSERT INTO login_attempts (login, failed_count, locked_until)
+                VALUES (?, ?, 0)
+                ON CONFLICT(login) DO UPDATE SET
+                    failed_count = excluded.failed_count,
+                    locked_until = 0
+                """
+            )
+            .bind(login_name, failed_count)
+            .run()
+        )
+        left = MAX_LOGIN_ATTEMPTS - failed_count
+        return jsonify({
+            'ok': False,
+            'error': f'Неверный логин или пароль. Осталось попыток: {left}',
+        }), 401
 
-    now = int(time.time())
+    run_sync(_db().prepare('DELETE FROM login_attempts WHERE login = ?').bind(login_name).run())
     token = secrets.token_urlsafe(32)
     run_sync(_db().prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(now).run())
     run_sync(
