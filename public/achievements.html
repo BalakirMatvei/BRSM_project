@@ -630,6 +630,185 @@ body { letter-spacing: -0.005em; }
   box-shadow: 0 20px 34px -16px rgba(229, 56, 59, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.32);
 }
 
+  
+/* ===== Buttons v3: чёткие тактильные контролы =====
+   Опора на открытые системы: shadcn/ui (solid + 1px border + короткая тень),
+   Radix Themes (чёткие контуры и фокус), Linear/Raycast (компактные радиусы,
+   иконка-чип внутри, сдержанная глубина без «неоновых» свечений). */
+.save, .btn-primary {
+  position: relative;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 13px 16px 13px 20px !important;
+  border: 0 !important;
+  border-radius: 14px !important;
+  background: linear-gradient(180deg, #ee3d42 0%, #d6232c 48%, #c61a24 100%) !important;
+  color: #fff !important;
+  font-size: 16px !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.01em;
+  text-shadow: none !important;
+  box-shadow:
+    0 1px 1px rgba(60, 8, 12, 0.28),
+    0 10px 22px -12px rgba(198, 26, 36, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.26) !important;
+  transition: transform 0.12s ease, filter 0.16s ease, box-shadow 0.16s ease, opacity 0.16s ease !important;
+  overflow: hidden !important;
+  cursor: pointer;
+}
+.save::after, .btn-primary::after { display: none !important; content: none !important; }
+.save::before, .btn-primary::before {
+  content: '';
+  order: 2;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background-color: rgba(255, 255, 255, 0.16);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14M13 6l6 6-6 6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 14px 14px;
+  transition: transform 0.16s ease, background-color 0.16s ease;
+}
+.save:hover::before, .btn-primary:hover::before { transform: translateX(2px); background-color: rgba(255, 255, 255, 0.24); }
+.save:active, .btn-primary:active {
+  transform: translateY(1px) !important;
+  filter: brightness(0.97);
+  box-shadow:
+    0 1px 1px rgba(60, 8, 12, 0.3),
+    0 4px 10px -6px rgba(198, 26, 36, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18) !important;
+}
+.save:active::before, .btn-primary:active::before { transform: translateX(0); }
+.save:disabled, .btn-primary:disabled {
+  background: var(--line) !important;
+  color: var(--muted) !important;
+  box-shadow: none !important;
+  opacity: 0.85;
+  filter: none;
+  cursor: default;
+}
+.save:disabled::before, .btn-primary:disabled::before { display: none; }
+
+/* Вторичная кнопка — спокойная поверхность с контуром */
+.btn-secondary,
+:root:not([data-theme="dark"]) .btn-secondary,
+:root[data-theme="dark"] .btn-secondary {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 50px;
+  padding: 13px 18px !important;
+  border: 1px solid var(--line) !important;
+  border-radius: 14px !important;
+  background: var(--surface) !important;
+  color: var(--ink) !important;
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  box-shadow: 0 1px 2px rgba(13, 26, 59, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.5) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  transition: transform 0.12s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+:root[data-theme="dark"] .btn-secondary {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.04) !important;
+}
+.btn-secondary::before {
+  content: '';
+  flex: none;
+  width: 17px;
+  height: 17px;
+  background: currentColor;
+  opacity: 0.6;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4'/%3E%3Cpath d='M16 17l5-5-5-5'/%3E%3Cpath d='M21 12H9'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4'/%3E%3Cpath d='M16 17l5-5-5-5'/%3E%3Cpath d='M21 12H9'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.btn-secondary:active {
+  transform: translateY(1px);
+  background: var(--field) !important;
+  box-shadow: none !important;
+}
+
+/* Назад — компактная утилитарная кнопка */
+.back {
+  padding: 7px 12px 7px 7px !important;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 12px !important;
+  background: var(--surface) !important;
+  color: var(--ink) !important;
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(13, 26, 59, 0.06) !important;
+}
+.back svg {
+  width: 22px;
+  height: 22px;
+  padding: 3px;
+  border-radius: 7px;
+  background: var(--field);
+  color: var(--ink);
+  stroke-width: 2.4;
+}
+.back:active { transform: translateY(1px); box-shadow: none !important; }
+
+/* Ссылка-переключатель — вторичное действие-аутлайн */
+.switch-link {
+  width: 100%;
+  margin-top: 12px !important;
+  padding: 13px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--ink) !important;
+  font-size: 14.5px;
+  font-weight: 600;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+.top .switch-link {
+  width: auto;
+  padding: 8px 12px;
+  border-radius: 10px !important;
+  font-size: 13.5px;
+  margin-top: 12px !important;
+}
+.switch-link:active { background: var(--field) !important; transform: translateY(1px); }
+
+/* Переключатель курса — сегмент-контрол */
+.course {
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.course .thumb {
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc((100% - 8px) / 4);
+  border-radius: 10px;
+  background: #d6232c;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+.course button { font-size: 16px; font-weight: 600; }
+.course button[aria-pressed="true"] { color: #fff; }
+
+/* Кнопка закрытия в шторке достижений */
+.sheet .close {
+  min-height: 52px;
+  border-radius: 14px !important;
+  font-weight: 600;
+  background: linear-gradient(180deg, #ee3d42 0%, #d6232c 48%, #c61a24 100%) !important;
+  box-shadow: 0 1px 1px rgba(60, 8, 12, 0.28), 0 10px 22px -12px rgba(198, 26, 36, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.26) !important;
+}
+.sheet .close:active { transform: translateY(1px); }
+
   </style>
 </head>
 <body>
