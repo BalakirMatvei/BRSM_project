@@ -266,6 +266,28 @@
     }
     .cell input::placeholder,
     .cell textarea::placeholder { color: var(--muted); opacity: 0.55; font-weight: 400; }
+    .cell select {
+      display: block;
+      width: 100%;
+      margin: 2px 0 0;
+      padding: 2px 28px 2px 0;
+      border: 0;
+      outline: 0;
+      background-color: transparent;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2366728d' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 2px center;
+      background-size: 18px;
+      color: var(--ink);
+      font: inherit;
+      font-size: 17px;
+      font-weight: 500;
+      line-height: 1.3;
+      -webkit-appearance: none;
+      appearance: none;
+    }
+    .cell select.is-empty { color: var(--muted); font-weight: 400; }
+    .cell select option { color: var(--ink); background: var(--surface); }
     .cell.invalid label { color: var(--err); }
     .cell .error { display: none; margin-top: 3px; font-size: 13px; color: var(--err); }
     .cell.invalid .error { display: block; }
@@ -480,19 +502,34 @@
           <div class="error"></div>
         </div>
       </div>
+      <div class="cell" data-field="faculty">
+        <span class="ic"><svg viewBox="0 0 24 24"><path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11.5V16c0 1.5 3 3 6 3s6-1.5 6-3v-4.5"/></svg></span>
+        <div class="body">
+          <label for="faculty">Факультет</label>
+          <select id="faculty" name="faculty" class="is-empty">
+            <option value="" disabled selected hidden>Выберите факультет</option>
+            <option value="Военный">Военный</option>
+            <option value="Инженерный">Инженерный</option>
+            <option value="Педагогический">Педагогический</option>
+            <option value="Биологии и экологии">Биологии и экологии</option>
+            <option value="Искусств и дизайна">Искусств и дизайна</option>
+            <option value="Истории, коммуникации и туризма">Истории, коммуникации и туризма</option>
+            <option value="Математики и информатики">Математики и информатики</option>
+            <option value="Психологии">Психологии</option>
+            <option value="Физической культуры">Физической культуры</option>
+            <option value="Экономики и управления">Экономики и управления</option>
+            <option value="Физико-технический">Физико-технический</option>
+            <option value="Филологический">Филологический</option>
+            <option value="Юридический">Юридический</option>
+          </select>
+          <div class="error"></div>
+        </div>
+      </div>
       <div class="cell" data-field="group_name">
         <span class="ic"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.4c2 .7 3.5 2.4 3.5 5.6"/></svg></span>
         <div class="body">
           <label for="group_name">Группа</label>
           <input id="group_name" name="group_name" autocomplete="off" placeholder="СДП-ИИ-261">
-          <div class="error"></div>
-        </div>
-      </div>
-      <div class="cell" data-field="specialty">
-        <span class="ic"><svg viewBox="0 0 24 24"><path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11.5V16c0 1.5 3 3 6 3s6-1.5 6-3v-4.5"/></svg></span>
-        <div class="body">
-          <label for="specialty">Специальность</label>
-          <textarea id="specialty" name="specialty" rows="1" autocomplete="off" placeholder="Информационные системы"></textarea>
           <div class="error"></div>
         </div>
       </div>
@@ -602,7 +639,6 @@
 
     function autosizeAll() {
       autosize(form.full_name);
-      autosize(form.specialty);
     }
 
     const checks = {
@@ -613,8 +649,8 @@
         return d.length === 12 && d.startsWith('375');
       },
       course: () => !!state.course,
+      faculty: () => !!form.faculty.value,
       group_name: () => !!form.group_name.value.trim(),
-      specialty: () => !!form.specialty.value.trim(),
       login: () => /^[A-Za-z0-9_.-]{3,32}$/.test(form.login.value.trim()),
       password: () => {
         const v = form.password.value;
@@ -637,11 +673,11 @@
       const name = form.full_name.value.trim();
       const ticket = form.brsm_ticket.value.trim();
       const group = form.group_name.value.trim();
-      const spec = form.specialty.value.trim();
+      const faculty = form.faculty.value;
 
       el.name.textContent = name || 'Фамилия Имя Отчество';
       el.name.classList.toggle('empty', !name);
-      el.spec.textContent = spec;
+      el.spec.textContent = faculty;
 
       el.ticket.textContent = ticket || '000000';
       el.ticket.classList.toggle('empty', !ticket);
@@ -735,8 +771,8 @@
         full_name: form.full_name.value.trim(),
         brsm_ticket: form.brsm_ticket.value.trim(),
         phone: form.phone.value.trim(),
+        faculty: form.faculty.value,
         group_name: form.group_name.value.trim(),
-        specialty: form.specialty.value.trim().replace(/\s+/g, ' '),
         course: state.course,
         login: form.login.value.trim(),
         password: form.password.value
@@ -746,8 +782,8 @@
         brsm_ticket: 'Введите 6 цифр номера билета',
         phone: 'Введите номер полностью',
         course: 'Выберите курс',
+        faculty: 'Выберите факультет',
         group_name: 'Укажите группу',
-        specialty: 'Укажите специальность',
         login: 'Логин: 3–32 символа (латиница, цифры, . _ -)',
         password: 'Пароль: от 8 до 72 символов'
       };
@@ -766,13 +802,18 @@
       }
     });
 
-    [form.full_name, form.specialty].forEach(area => {
+    [form.full_name].forEach(area => {
       area.addEventListener('keydown', e => {
         if (e.key === 'Enter') {
           e.preventDefault();
           e.target.blur();
         }
       });
+    });
+
+    form.faculty.addEventListener('change', () => {
+      form.faculty.classList.toggle('is-empty', !form.faculty.value);
+      renderPass();
     });
 
     let lastPhoneDigits = 0;
@@ -849,9 +890,13 @@
           return r.json();
         })
         .then(data => {
-          ['full_name', 'brsm_ticket', 'group_name', 'specialty'].forEach(k => {
+          ['full_name', 'brsm_ticket', 'group_name'].forEach(k => {
             if (data[k]) form[k].value = data[k];
           });
+          if (data.faculty) {
+            form.faculty.value = data.faculty;
+            form.faculty.classList.toggle('is-empty', !form.faculty.value);
+          }
           if (data.phone) form.phone.value = formatPhone(data.phone);
           lastPhoneDigits = form.phone.value.replace(/\D/g, '').length;
           if (data.login) form.login.value = data.login;
@@ -874,7 +919,7 @@
     requestAnimationFrame(autosizeAll);
     window.addEventListener('resize', autosizeAll);
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(autosizeAll);
-    if (window.ResizeObserver) new ResizeObserver(autosizeAll).observe(form.specialty.parentElement);
+    if (window.ResizeObserver) new ResizeObserver(autosizeAll).observe(form.full_name.parentElement);
   </script>
 </body>
 </html>

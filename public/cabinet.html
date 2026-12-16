@@ -369,7 +369,7 @@
       </div>
       <div class="cell">
         <span class="ic"><svg viewBox="0 0 24 24"><path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11.5V16c0 1.5 3 3 6 3s6-1.5 6-3v-4.5"/></svg></span>
-        <div class="body"><label>Специальность</label><div class="value" id="vSpec"></div></div>
+        <div class="body"><label>Факультет</label><div class="value" id="vFaculty"></div></div>
       </div>
     </div>
 
@@ -441,7 +441,7 @@
 
     function render(data) {
       setText('passName', data.full_name);
-      setText('passSpec', data.specialty || '');
+      setText('passSpec', data.faculty || '');
       setText('passCourse', data.course + ' курс');
       setText('passGroup', data.group_name);
       setText('passTicket', data.brsm_ticket);
@@ -454,7 +454,7 @@
       document.getElementById('loginCell').classList.toggle('hidden', !data.login);
       setText('vCourse', data.course + ' курс');
       setText('vGroup', data.group_name);
-      setText('vSpec', data.specialty);
+      setText('vFaculty', data.faculty);
     }
 
     async function loadProfile() {

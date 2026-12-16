@@ -15,7 +15,22 @@ app = Flask(__name__)
 app.json.ensure_ascii = False
 app.json.sort_keys = False
 
-FIELDS = ['full_name', 'course', 'group_name', 'specialty', 'brsm_ticket', 'phone']
+FIELDS = ['full_name', 'course', 'faculty', 'group_name', 'brsm_ticket', 'phone']
+FACULTIES = {
+    'Военный',
+    'Инженерный',
+    'Педагогический',
+    'Биологии и экологии',
+    'Искусств и дизайна',
+    'Истории, коммуникации и туризма',
+    'Математики и информатики',
+    'Психологии',
+    'Физической культуры',
+    'Экономики и управления',
+    'Физико-технический',
+    'Филологический',
+    'Юридический',
+}
 INIT_DATA_MAX_AGE = 24 * 60 * 60  # initData старше суток не принимаем
 PBKDF2_ITERATIONS = 120_000
 SESSION_TTL = 30 * 24 * 60 * 60  # сессия по логину/паролю живёт 30 дней
@@ -217,7 +232,7 @@ def save_profile():
         'full_name': _clean(data.get('full_name')),
         'course': str(data.get('course', '')).strip(),
         'group_name': _clean(data.get('group_name')),
-        'specialty': _clean(data.get('specialty')),
+        'faculty': _clean(data.get('faculty')),
         'brsm_ticket': _clean(data.get('brsm_ticket')),
         'phone': re.sub(r'\D', '', str(data.get('phone', ''))),
     }
@@ -231,6 +246,8 @@ def save_profile():
         return jsonify({'ok': False, 'error': 'Курс должен быть от 1 до 4'}), 400
     if len(values['full_name'].split()) < 2:
         return jsonify({'ok': False, 'error': 'Введите фамилию и имя'}), 400
+    if values['faculty'] not in FACULTIES:
+        return jsonify({'ok': False, 'error': 'Выберите факультет из списка'}), 400
     if not _validate_ticket(values['brsm_ticket']):
         return jsonify({'ok': False, 'error': 'Номер билета должен состоять из 6 цифр'}), 400
     if not _validate_phone(values['phone']):
@@ -264,13 +281,13 @@ def save_profile():
             _db()
             .prepare(
                 """
-                INSERT INTO profiles (tg_id, full_name, course, group_name, specialty, brsm_ticket, phone, login, password_hash)
+                INSERT INTO profiles (tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, login, password_hash)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(tg_id) DO UPDATE SET
                     full_name = excluded.full_name,
                     course = excluded.course,
+                    faculty = excluded.faculty,
                     group_name = excluded.group_name,
-                    specialty = excluded.specialty,
                     brsm_ticket = excluded.brsm_ticket,
                     phone = excluded.phone,
                     login = excluded.login,
