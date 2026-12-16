@@ -270,6 +270,28 @@ def logout():
     return jsonify({'ok': True})
 
 
+@app.get('/api/achievements')
+def get_achievements():
+    tg_id = _current_tg_id()
+    if tg_id is None:
+        return jsonify({'ok': False, 'error': 'Откройте приложение через Telegram'}), 401
+
+    row = run_sync(
+        _db()
+        .prepare('SELECT attended, streak, volunteer, invited FROM activity_stats WHERE tg_id = ?')
+        .bind(tg_id)
+        .first()
+    )
+    stats = {'attended': 0, 'streak': 0, 'volunteer': 0, 'invited': 0}
+    if row is not None:
+        for key in stats:
+            try:
+                stats[key] = max(0, int(getattr(row, key, 0) or 0))
+            except (TypeError, ValueError):
+                pass
+    return jsonify(stats)
+
+
 @app.get('/api/profile')
 def get_profile():
     tg_id = _current_tg_id()

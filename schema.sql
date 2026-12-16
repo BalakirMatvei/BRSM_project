@@ -30,3 +30,11 @@ CREATE TABLE IF NOT EXISTS login_attempts (
     failed_count INTEGER NOT NULL DEFAULT 0,
     locked_until INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS activity_stats (
+    tg_id INTEGER PRIMARY KEY,
+    attended INTEGER NOT NULL DEFAULT 0,
+    streak INTEGER NOT NULL DEFAULT 0,
+    volunteer INTEGER NOT NULL DEFAULT 0,
+    invited INTEGER NOT NULL DEFAULT 0
+);
