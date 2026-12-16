@@ -374,7 +374,7 @@
     </div>
 
     <a class="btn" href="/register">Редактировать данные</a>
-    <button type="button" class="btn btn-secondary hidden" id="logout">Выйти</button>
+    <button type="button" class="btn btn-secondary" id="logout">Выйти из аккаунта</button>
   </main>
 
   <script>
@@ -389,7 +389,7 @@
       try { return localStorage.getItem('brsm_token') || ''; } catch (err) { return ''; }
     }
     let token = getToken();
-    let authHeader = initData ? 'tma ' + initData : (token ? 'Bearer ' + token : '');
+    let authHeader = token ? 'Bearer ' + token : (initData ? 'tma ' + initData : '');
     const theme = (tg && tg.colorScheme) ||
       (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
     document.documentElement.dataset.theme = theme;
@@ -488,13 +488,15 @@
     }
 
     const logoutBtn = document.getElementById('logout');
-    if (!isTelegramAuth && token) logoutBtn.classList.remove('hidden');
     logoutBtn.addEventListener('click', async () => {
       logoutBtn.disabled = true;
-      try {
-        await fetch('/api/logout', { method: 'POST', headers: { Authorization: authHeader } });
-      } catch (err) {}
+      if (token) {
+        try {
+          await fetch('/api/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + token } });
+        } catch (err) {}
+      }
       try { localStorage.removeItem('brsm_token'); } catch (err) {}
+      if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
       window.location.href = '/login';
     });
 

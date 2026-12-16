@@ -552,7 +552,7 @@
     const initData = (tg && tg.initData) || '';
     let savedToken = '';
     try { savedToken = localStorage.getItem('brsm_token') || ''; } catch (err) {}
-    const authHeader = initData ? 'tma ' + initData : (savedToken ? 'Bearer ' + savedToken : '');
+    const authHeader = savedToken ? 'Bearer ' + savedToken : (initData ? 'tma ' + initData : '');
     const hasAuth = !!authHeader;
     const authHeaders = () => ({ 'Authorization': authHeader });
 
