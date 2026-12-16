@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import json
 import re
+import secrets
 import time
 from urllib.parse import parse_qsl
 
@@ -16,6 +17,7 @@ app.json.sort_keys = False
 
 FIELDS = ['full_name', 'course', 'group_name', 'specialty', 'brsm_ticket', 'phone']
 INIT_DATA_MAX_AGE = 24 * 60 * 60  # initData старше суток не принимаем
+PBKDF2_ITERATIONS = 120_000
 
 
 def _env():
@@ -83,6 +85,16 @@ def _validate_ticket(ticket):
     return re.fullmatch(r'\d{6}', ticket) is not None
 
 
+def _validate_login(login):
+    return re.fullmatch(r'[a-z0-9_.-]{3,32}', login) is not None
+
+
+def _hash_password(password):
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), salt, PBKDF2_ITERATIONS)
+    return f'pbkdf2_sha256${PBKDF2_ITERATIONS}${salt.hex()}${digest.hex()}'
+
+
 @app.errorhandler(HTTPException)
 def _http_error(err):
     return jsonify({'ok': False, 'error': err.name}), err.code
@@ -107,7 +119,10 @@ def get_profile():
     row = run_sync(_db().prepare('SELECT * FROM profiles WHERE tg_id = ?').bind(tg_id).first())
     if row is None:
         return jsonify({})
-    return jsonify({f: getattr(row, f, None) for f in FIELDS})
+    result = {f: getattr(row, f, None) for f in FIELDS}
+    result['login'] = getattr(row, 'login', None)
+    result['has_password'] = bool(getattr(row, 'password_hash', None))
+    return jsonify(result)
 
 
 @app.post('/api/profile')
@@ -128,8 +143,11 @@ def save_profile():
         'brsm_ticket': _clean(data.get('brsm_ticket')),
         'phone': re.sub(r'\D', '', str(data.get('phone', ''))),
     }
+    login = str(data.get('login', '')).strip().lower()
+    raw_password = data.get('password')
+    password = raw_password if isinstance(raw_password, str) else ''
 
-    if not all(values.values()):
+    if not all(values.values()) or not login:
         return jsonify({'ok': False, 'error': 'Заполните все поля'}), 400
     if not values['course'].isdigit() or not 1 <= int(values['course']) <= 4:
         return jsonify({'ok': False, 'error': 'Курс должен быть от 1 до 4'}), 400
@@ -141,33 +159,54 @@ def save_profile():
         return jsonify({'ok': False, 'error': 'Введите номер полностью'}), 400
     if any(len(v) > 200 for v in values.values()):
         return jsonify({'ok': False, 'error': 'Слишком длинное значение'}), 400
+    if not _validate_login(login):
+        return jsonify({'ok': False, 'error': 'Логин: 3–32 символа (латиница, цифры, . _ -)'}), 400
+
+    existing = run_sync(
+        _db().prepare('SELECT password_hash FROM profiles WHERE tg_id = ?').bind(tg_id).first()
+    )
+    existing_hash = getattr(existing, 'password_hash', None) if existing is not None else None
+
+    if password:
+        if not 8 <= len(password) <= 72:
+            return jsonify({'ok': False, 'error': 'Пароль должен быть от 8 до 72 символов'}), 400
+        password_hash = _hash_password(password)
+    elif existing_hash:
+        password_hash = existing_hash
+    else:
+        return jsonify({'ok': False, 'error': 'Придумайте пароль (минимум 8 символов)'}), 400
 
     course = int(values['course'])
     params = [tg_id] + [
         course if f == 'course' else values[f]
         for f in FIELDS
-    ]
+    ] + [login, password_hash]
     try:
         run_sync(
             _db()
             .prepare(
                 """
-                INSERT INTO profiles (tg_id, full_name, course, group_name, specialty, brsm_ticket, phone)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO profiles (tg_id, full_name, course, group_name, specialty, brsm_ticket, phone, login, password_hash)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(tg_id) DO UPDATE SET
                     full_name = excluded.full_name,
                     course = excluded.course,
                     group_name = excluded.group_name,
                     specialty = excluded.specialty,
                     brsm_ticket = excluded.brsm_ticket,
-                    phone = excluded.phone
+                    phone = excluded.phone,
+                    login = excluded.login,
+                    password_hash = excluded.password_hash
                 """
             )
             .bind(*params)
             .run()
         )
     except Exception as exc:
-        if 'UNIQUE' in str(exc).upper():
+        text = str(exc)
+        if 'UNIQUE' in text.upper():
+            if 'LOGIN' in text.upper():
+                return jsonify({'ok': False, 'error': 'Этот логин уже занят'}), 409
             return jsonify({'ok': False, 'error': 'Этот номер билета уже привязан к другому профилю'}), 409
         raise
 

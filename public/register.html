@@ -409,8 +409,8 @@
   </div>
 
   <div class="progress">
-    <div class="segs" id="segs"><span></span><span></span><span></span><span></span><span></span><span></span></div>
-    <output id="progText">0 из 6</output>
+    <div class="segs" id="segs"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+    <output id="progText">0 из 8</output>
   </div>
 
   <form id="form" novalidate>
@@ -437,6 +437,26 @@
         <div class="body">
           <label for="phone">Телефон для связи</label>
           <input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+375 (29) 123-45-67">
+          <div class="error"></div>
+        </div>
+      </div>
+    </div>
+
+    <h2 class="section-title">Доступ к аккаунту</h2>
+    <div class="group">
+      <div class="cell" data-field="login">
+        <span class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="12" r="2.2"/><path d="M13.5 10H18M13.5 14H18"/></svg></span>
+        <div class="body">
+          <label for="login">Логин</label>
+          <input id="login" name="login" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="ivanov.i">
+          <div class="error"></div>
+        </div>
+      </div>
+      <div class="cell" data-field="password">
+        <span class="ic"><svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/><path d="M12 15v2"/></svg></span>
+        <div class="body">
+          <label for="password">Пароль</label>
+          <input id="password" name="password" type="password" autocomplete="new-password" placeholder="Минимум 8 символов">
           <div class="error"></div>
         </div>
       </div>
@@ -517,7 +537,7 @@
     const courseBox = document.getElementById('course');
     const wrap = document.getElementById('passWrap');
     const sweep = document.getElementById('sweep');
-    const state = { course: '' };
+    const state = { course: '', hasPassword: false };
 
     const el = {
       name: document.getElementById('passName'),
@@ -589,7 +609,12 @@
       },
       course: () => !!state.course,
       group_name: () => !!form.group_name.value.trim(),
-      specialty: () => !!form.specialty.value.trim()
+      specialty: () => !!form.specialty.value.trim(),
+      login: () => /^[A-Za-z0-9_.-]{3,32}$/.test(form.login.value.trim()),
+      password: () => {
+        const v = form.password.value;
+        return (state.hasPassword && !v) || (v.length >= 8 && v.length <= 72);
+      }
     };
 
     function renderProgress() {
@@ -707,7 +732,9 @@
         phone: form.phone.value.trim(),
         group_name: form.group_name.value.trim(),
         specialty: form.specialty.value.trim().replace(/\s+/g, ' '),
-        course: state.course
+        course: state.course,
+        login: form.login.value.trim(),
+        password: form.password.value
       };
       const messages = {
         full_name: 'Введите фамилию и имя',
@@ -715,7 +742,9 @@
         phone: 'Введите номер полностью',
         course: 'Выберите курс',
         group_name: 'Укажите группу',
-        specialty: 'Укажите специальность'
+        specialty: 'Укажите специальность',
+        login: 'Логин: 3–32 символа (латиница, цифры, . _ -)',
+        password: 'Пароль: от 8 до 72 символов'
       };
       const errors = {};
       Object.keys(checks).forEach(k => {
@@ -820,6 +849,9 @@
           });
           if (data.phone) form.phone.value = formatPhone(data.phone);
           lastPhoneDigits = form.phone.value.replace(/\D/g, '').length;
+          if (data.login) form.login.value = data.login;
+          state.hasPassword = !!data.has_password;
+          if (state.hasPassword) form.password.placeholder = 'Оставьте пустым, чтобы не менять';
           if (!data.full_name && tgUser) {
             form.full_name.value = [tgUser.last_name, tgUser.first_name].filter(Boolean).join(' ');
           }

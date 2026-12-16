@@ -349,6 +349,10 @@
         <span class="ic"><svg viewBox="0 0 24 24"><path d="M5 4h3.6l1.9 4.7-2.3 1.4a11 11 0 0 0 5.7 5.7l1.4-2.3 4.7 1.9V19a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg></span>
         <div class="body"><label>Телефон для связи</label><div class="value" id="vPhone"></div></div>
       </div>
+      <div class="cell" id="loginCell">
+        <span class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="12" r="2.2"/><path d="M13.5 10H18M13.5 14H18"/></svg></span>
+        <div class="body"><label>Логин для входа</label><div class="value" id="vLogin"></div></div>
+      </div>
       <div class="cell">
         <span class="ic"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></span>
         <div class="body"><label>Курс</label><div class="value" id="vCourse"></div></div>
@@ -433,6 +437,8 @@
       setText('vFullName', data.full_name);
       setText('vTicket', data.brsm_ticket);
       setText('vPhone', formatPhone(data.phone));
+      setText('vLogin', data.login || '—');
+      document.getElementById('loginCell').classList.toggle('hidden', !data.login);
       setText('vCourse', data.course + ' курс');
       setText('vGroup', data.group_name);
       setText('vSpec', data.specialty);
