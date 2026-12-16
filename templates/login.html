@@ -46,6 +46,19 @@
       -webkit-font-smoothing: antialiased;
     }
 
+    .back {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      margin: 0 0 12px 2px;
+      color: var(--muted);
+      font-size: 15px;
+      font-weight: 600;
+      text-decoration: none;
+      transition: color 0.15s;
+    }
+    .back:active { color: var(--brand-ink); }
+    .back svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
     .top { margin: 4px 4px 18px; }
     .top h1 { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
     .top p { margin: 4px 0 0; font-size: 15px; color: var(--muted); }
@@ -134,6 +147,10 @@
   </style>
 </head>
 <body>
+  <a class="back" href="/" aria-label="Назад">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+    Назад
+  </a>
   <header class="top">
     <h1>Вход</h1>
     <p>Войдите с помощью логина и пароля, указанных при регистрации</p>
