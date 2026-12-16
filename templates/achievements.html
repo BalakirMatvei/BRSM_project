@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Достижения</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #eef0f6;
+      --surface: #ffffff;
+      --ink: #0d1a3b;
+      --muted: #66728d;
+      --line: #e7eaf2;
+      --b-red: #e5383b;
+      --b-red-deep: #a8141b;
+      --b-green: #1e9e6a;
+      --b-gold: #f2c14e;
+      --glow-red: rgba(229, 56, 59, 0.16);
+      --glow-green: rgba(30, 158, 106, 0.14);
+      --track: #d9dfec;
+      --sheet: #ffffff;
+    }
+    :root[data-theme="dark"] {
+      --bg: #070b16;
+      --surface: #121931;
+      --ink: #eef1fa;
+      --muted: #8e9ab8;
+      --line: #212a49;
+      --glow-red: rgba(229, 56, 59, 0.26);
+      --glow-green: rgba(30, 158, 106, 0.2);
+      --track: #273153;
+      --sheet: #121931;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    body {
+      margin: 0;
+      padding: 18px 16px calc(28px + env(safe-area-inset-bottom));
+      color: var(--ink);
+      font-family: 'Onest', -apple-system, system-ui, sans-serif;
+      font-size: 16px;
+      line-height: 1.4;
+      -webkit-font-smoothing: antialiased;
+      background:
+        radial-gradient(70% 38% at 100% 0%, var(--glow-red), transparent 72%),
+        radial-gradient(70% 34% at 0% 100%, var(--glow-green), transparent 72%),
+        var(--bg);
+      background-attachment: fixed;
+    }
+
+    .top { margin: 4px 4px 16px; }
+    .top h1 { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
+    .top p { margin: 4px 0 0; font-size: 15px; color: var(--muted); }
+
+    .next {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 14px 16px 14px 12px;
+      margin-bottom: 18px;
+      border-radius: 20px;
+      background: var(--surface);
+      border-left: 4px solid var(--b-green);
+    }
+    .next .mini { flex: none; width: 54px; }
+    .next .txt { flex: 1; min-width: 0; }
+    .next b { display: block; font-size: 16px; font-weight: 700; }
+    .next span { display: block; font-size: 13px; color: var(--muted); margin-top: 1px; }
+    .bar { height: 6px; margin-top: 9px; border-radius: 3px; background: var(--track); overflow: hidden; }
+    .bar i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--b-red), var(--b-gold)); }
+
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .medal {
+      position: relative;
+      padding: 12px 6px 12px;
+      border: 0;
+      border-radius: 20px;
+      background: var(--surface);
+      color: inherit;
+      font: inherit;
+      text-align: center;
+      transition: transform 0.12s;
+    }
+    .medal:active { transform: scale(0.97); }
+    .medal svg { display: block; width: 78%; margin: 0 auto; overflow: visible; filter: drop-shadow(0 8px 8px rgba(0, 0, 0, 0.28)); }
+    .medal .name { display: block; margin-top: 6px; font-size: 13px; font-weight: 600; line-height: 1.2; }
+    .medal .state { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .medal.done .state { color: var(--b-green); font-weight: 600; }
+    :root[data-theme="dark"] .medal.done .state { color: #43d19a; }
+    .medal.locked svg { filter: saturate(0.3) brightness(0.62) drop-shadow(0 6px 6px rgba(0, 0, 0, 0.22)); opacity: 0.85; }
+    :root:not([data-theme="dark"]) .medal.locked svg { filter: saturate(0.25) brightness(1.08) drop-shadow(0 6px 6px rgba(0, 0, 0, 0.12)); opacity: 0.65; }
+    .lock {
+      position: absolute;
+      top: 12px;
+      right: 8px;
+      width: 22px;
+      height: 22px;
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+      background: var(--track);
+      color: var(--muted);
+    }
+    .lock svg { width: 12px; height: 12px; filter: none; opacity: 1; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; margin: 0; }
+
+    .overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      background: rgba(3, 6, 15, 0.6);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s;
+    }
+    .overlay.show { opacity: 1; pointer-events: auto; }
+    .sheet {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 21;
+      padding: 14px 20px calc(24px + env(safe-area-inset-bottom));
+      border-radius: 28px 28px 0 0;
+      background: var(--sheet);
+      text-align: center;
+      transform: translateY(105%);
+      transition: transform 0.3s cubic-bezier(0.2, 0.9, 0.25, 1);
+    }
+    .sheet.show { transform: translateY(0); }
+    .sheet .grab { width: 38px; height: 4px; margin: 0 auto 14px; border-radius: 2px; background: var(--track); }
+    .sheet .big { width: 170px; margin: 0 auto; position: relative; }
+    .sheet .big svg { display: block; width: 100%; overflow: visible; filter: drop-shadow(0 14px 14px rgba(0, 0, 0, 0.35)); }
+    .sheet.show .big svg { animation: pop 0.55s cubic-bezier(0.3, 1.5, 0.5, 1); }
+    .sheet .big.locked svg { filter: saturate(0.3) brightness(0.62) drop-shadow(0 10px 10px rgba(0, 0, 0, 0.25)); opacity: 0.85; animation: none; }
+    :root:not([data-theme="dark"]) .sheet .big.locked svg { filter: saturate(0.25) brightness(1.08); opacity: 0.65; }
+    @keyframes pop { from { transform: scale(0.6) rotate(-8deg); opacity: 0; } to { transform: none; opacity: 1; } }
+    .sheet h2 { margin: 14px 0 4px; font-size: 24px; font-weight: 800; letter-spacing: -0.01em; }
+    .sheet p { margin: 0 auto; max-width: 300px; font-size: 15px; color: var(--muted); }
+    .sheet .bar { max-width: 260px; margin: 16px auto 0; height: 8px; border-radius: 4px; }
+    .sheet .bar i { border-radius: 4px; }
+    .sheet .count { margin-top: 8px; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .sheet .close {
+      width: 100%;
+      margin-top: 20px;
+      padding: 15px;
+      border: 0;
+      border-radius: 16px;
+      color: #fff;
+      font: inherit;
+      font-size: 17px;
+      font-weight: 600;
+      background: linear-gradient(135deg, var(--b-red), var(--b-red-deep));
+      box-shadow: 0 12px 26px -10px rgba(229, 56, 59, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    }
+
+
+    .back {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      margin: 0 0 12px 2px;
+      color: var(--muted);
+      font-size: 15px;
+      font-weight: 600;
+      text-decoration: none;
+      transition: color 0.15s;
+    }
+    .back:active { color: var(--b-red); }
+    .back svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+
+    :focus-visible { outline: 2px solid var(--b-red); outline-offset: 2px; }
+    @media (prefers-reduced-motion: reduce) {
+      * { transition: none !important; animation: none !important; }
+    }
+
+/* ===== Тематическое оформление БРСМ: вставь в конец <style> ===== */
+:root {
+  --b-red: #e5383b;
+  --b-red-deep: #a8141b;
+  --b-green: #1e9e6a;
+  --b-gold: #f2c14e;
+  --b-bg: #eef0f6;
+  --b-glow-red: rgba(229, 56, 59, 0.16);
+  --b-glow-green: rgba(30, 158, 106, 0.14);
+  --b-orn: 0.18;
+}
+:root[data-theme="dark"] {
+  --b-bg: #070b16;
+  --b-glow-red: rgba(229, 56, 59, 0.26);
+  --b-glow-green: rgba(30, 158, 106, 0.2);
+  --b-orn: 0.3;
+}
+
+body {
+  background:
+    radial-gradient(70% 38% at 100% 0%, var(--b-glow-red), transparent 72%),
+    radial-gradient(70% 34% at 0% 100%, var(--b-glow-green), transparent 72%),
+    var(--b-bg);
+  background-attachment: fixed;
+}
+
+body::before {
+  content: '';
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 40px;
+  z-index: -1;
+  pointer-events: none;
+  opacity: var(--b-orn);
+  background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'><g fill='none' stroke='%23e5383b' stroke-width='1.6'><path d='M14 2l12 12-12 12L2 14z'/><path d='M14 8l6 6-6 6-6-6z'/></g><g fill='%23e5383b'><circle cx='0' cy='0' r='1.6'/><circle cx='28' cy='0' r='1.6'/><circle cx='0' cy='28' r='1.6'/><circle cx='28' cy='28' r='1.6'/></g></svg>") repeat-x 0 4px / 28px 28px;
+  -webkit-mask-image: linear-gradient(to bottom, #000 10%, transparent 95%);
+  mask-image: linear-gradient(to bottom, #000 10%, transparent 95%);
+}
+
+.section-title::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 8px;
+  border-radius: 1.5px;
+  background: var(--b-red);
+  transform: rotate(45deg) translateY(-1px);
+}
+
+.save,
+.btn-primary {
+  position: relative;
+  overflow: hidden;
+  border: 0;
+  color: #fff;
+  background: linear-gradient(135deg, var(--b-red) 0%, var(--b-red-deep) 100%);
+  box-shadow:
+    0 12px 26px -10px rgba(229, 56, 59, 0.75),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.16);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
+}
+.save::after,
+.btn-primary::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 40%, rgba(255, 255, 255, 0.22) 50%, transparent 60%);
+  transform: translateX(-120%);
+}
+.save:not(:disabled):active::after,
+.btn-primary:active::after {
+  transform: translateX(120%);
+  transition: transform 0.55s ease;
+}
+
+.btn-secondary {
+  padding: 15px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 16px;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.06);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+:root:not([data-theme="dark"]) .btn-secondary {
+  border-color: rgba(13, 26, 59, 0.12);
+  background: rgba(255, 255, 255, 0.7);
+}
+
+.menu-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  margin-bottom: 12px;
+  overflow: hidden;
+  border-radius: 20px;
+  color: inherit;
+  text-decoration: none;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.05);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+:root:not([data-theme="dark"]) .menu-card {
+  border-color: rgba(13, 26, 59, 0.08);
+  background: rgba(255, 255, 255, 0.8);
+}
+.menu-card::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 14px;
+  bottom: 14px;
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: var(--b-green);
+}
+.menu-card.primary {
+  border-color: transparent;
+  color: #fff;
+  background: linear-gradient(135deg, var(--b-red), var(--b-red-deep));
+  box-shadow: 0 14px 30px -14px rgba(229, 56, 59, 0.8);
+}
+.menu-card.primary::before { background: var(--b-gold); }
+.menu-card:active { transform: scale(0.985); }
+
+.course button[aria-pressed="true"] { color: #fff; }
+.course .thumb {
+  background: linear-gradient(135deg, var(--b-red), var(--b-red-deep));
+  box-shadow: 0 6px 14px -6px rgba(229, 56, 59, 0.8);
+}
+.segs span.on { background: linear-gradient(90deg, var(--b-red), var(--b-gold)); }
+.cell:focus-within label { color: var(--b-red); }
+:root[data-theme="dark"] .cell:focus-within label { color: #ff7478; }
+:focus-visible { outline-color: var(--b-red); }
+.toast:not(.error) { border-left: 4px solid var(--b-green); }
+
+  </style>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs id="defs"></defs></svg>
+
+  <a class="back" href="/cabinet" aria-label="Назад">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+    Назад
+  </a>
+
+  <header class="top">
+    <h1>Достижения</h1>
+    <p id="summary"></p>
+  </header>
+
+  <section class="next" id="next" hidden></section>
+  <section class="grid" id="grid" aria-label="Медали"></section>
+
+  <div class="overlay" id="overlay"></div>
+  <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <div class="grab"></div>
+    <div class="big" id="sheetMedal"></div>
+    <h2 id="sheetTitle"></h2>
+    <p id="sheetDesc"></p>
+    <div class="bar" id="sheetBar"><i></i></div>
+    <div class="count" id="sheetCount"></div>
+    <button class="close" id="sheetClose" type="button">Закрыть</button>
+  </div>
+
+  <script>
+    const tg = window.Telegram && window.Telegram.WebApp;
+    if (tg) { tg.ready(); tg.expand(); }
+    document.documentElement.dataset.theme =
+      (tg && tg.colorScheme) || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    if (tg && tg.onEvent) {
+      tg.onEvent('themeChanged', () => {
+        document.documentElement.dataset.theme = tg.colorScheme;
+      });
+    }
+
+    const stats = { attended: 7, streak: 2, volunteer: 1, invited: 0 };
+
+    const ACHIEVEMENTS = [
+      { id: 'first',  title: 'Первый шаг',  desc: 'Придите на своё первое мероприятие БРСМ.',          stat: 'attended',  need: 1,  tier: 'bronze',  icon: 'star' },
+      { id: 'five',   title: 'Активист',    desc: 'Посетите 5 мероприятий.',                              stat: 'attended',  need: 5,  tier: 'silver',  icon: 'num' },
+      { id: 'ten',    title: 'Десятка',     desc: 'Посетите 10 мероприятий.',                             stat: 'attended',  need: 10, tier: 'gold',    icon: 'num' },
+      { id: 'vet',    title: 'Ветеран',     desc: 'Посетите 25 мероприятий.',                             stat: 'attended',  need: 25, tier: 'ruby',    icon: 'num' },
+      { id: 'streak', title: 'В огне',      desc: 'Придите на 3 мероприятия подряд, не пропустив ни одного.', stat: 'streak',    need: 3,  tier: 'silver',  icon: 'flame' },
+      { id: 'vol',    title: 'Волонтёр',    desc: 'Поучаствуйте в 3 волонтёрских акциях.',                stat: 'volunteer', need: 3,  tier: 'emerald', icon: 'heart' },
+      { id: 'team',   title: 'Команда',     desc: 'Приведите на мероприятия 3 друзей из своей группы.',   stat: 'invited',   need: 3,  tier: 'bronze',  icon: 'team' },
+      { id: 'flag',   title: 'Знаменосец',  desc: 'Посетите 50 мероприятий. Так держать!',                stat: 'attended',  need: 50, tier: 'ruby',    icon: 'flag' }
+    ];
+
+    const TIERS = {
+      bronze:  { rim: ['#f7c59a', '#a8643a', '#e8aa7a'], face: ['#d4905c', '#8f5530'], orn: '#7a4220', ink: '#4f280f' },
+      silver:  { rim: ['#ffffff', '#9aa4b5', '#e3e8f1'], face: ['#d7dde8', '#8e98aa'], orn: '#6b7587', ink: '#313a4c' },
+      gold:    { rim: ['#fff0b0', '#c8921c', '#fdd868'], face: ['#f6cb5a', '#b98414'], orn: '#8a600b', ink: '#5e3d03' },
+      ruby:    { rim: ['#ffe9a8', '#c8921c', '#fdd868'], face: ['#ee464a', '#870d16'], orn: '#b0791c', ink: '#ffe39a' },
+      emerald: { rim: ['#ffe9a8', '#c8921c', '#fdd868'], face: ['#31bb89', '#0a5738'], orn: '#b0791c', ink: '#ffe39a' }
+    };
+
+    document.getElementById('defs').innerHTML =
+      Object.keys(TIERS).map(k => {
+        const t = TIERS[k];
+        return '<linearGradient id="rim-' + k + '" x1="0" y1="0" x2="1" y2="1">' +
+          '<stop offset="0" stop-color="' + t.rim[0] + '"/><stop offset=".5" stop-color="' + t.rim[1] + '"/><stop offset="1" stop-color="' + t.rim[2] + '"/></linearGradient>' +
+          '<linearGradient id="face-' + k + '" x1="0" y1="0" x2="0.4" y2="1">' +
+          '<stop offset="0" stop-color="' + t.face[0] + '"/><stop offset="1" stop-color="' + t.face[1] + '"/></linearGradient>';
+      }).join('') +
+      '<linearGradient id="rb-red" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ee464a"/><stop offset="1" stop-color="#a8141b"/></linearGradient>' +
+      '<linearGradient id="rb-green" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2fb887"/><stop offset="1" stop-color="#0b6a45"/></linearGradient>';
+
+    function starPoints(cx, cy, ro, ri) {
+      const pts = [];
+      for (let i = 0; i < 10; i++) {
+        const a = -Math.PI / 2 + i * Math.PI / 5;
+        const r = i % 2 === 0 ? ro : ri;
+        pts.push((cx + r * Math.cos(a)).toFixed(1) + ',' + (cy + r * Math.sin(a)).toFixed(1));
+      }
+      return pts.join(' ');
+    }
+
+    function iconSVG(a, t) {
+      const ink = t.ink;
+      if (a.icon === 'num') {
+        const s = String(a.need);
+        const size = s.length > 2 ? 22 : s.length > 1 ? 29 : 34;
+        const y = 86 + size * 0.36;
+        return '<text x="60" y="' + (y + 1.2).toFixed(1) + '" text-anchor="middle" font-family="Onest,system-ui,sans-serif" font-weight="800" font-size="' + size + '" fill="#fff" opacity=".32">' + s + '</text>' +
+               '<text x="60" y="' + y.toFixed(1) + '" text-anchor="middle" font-family="Onest,system-ui,sans-serif" font-weight="800" font-size="' + size + '" fill="' + ink + '">' + s + '</text>';
+      }
+      const g = (inner, extra) => '<g transform="translate(60 86)' + (extra || '') + '" fill="' + ink + '">' + inner + '</g>';
+      if (a.icon === 'star') {
+        return '<polygon points="' + starPoints(60, 87, 21, 8.8) + '" fill="#fff" opacity=".32" transform="translate(0 1.2)"/>' +
+               '<polygon points="' + starPoints(60, 87, 21, 8.8) + '" fill="' + ink + '"/>';
+      }
+      if (a.icon === 'flame') {
+        return g('<path d="M0 -25 C5 -15 17 -7 17 7 C17 18 9 25 0 25 C-9 25 -17 18 -17 7 C-17 -1 -11 -5 -9 -13 C-5 -9 -3 -7 -1 -3 C3 -11 1 -18 0 -25Z"/>' +
+                 '<path d="M0 4 C4 9 9 12 9 17 C9 21 5 24 0 24 C-5 24 -9 21 -9 17 C-9 12 -4 9 0 4Z" fill="#fff" opacity=".4"/>');
+      }
+      if (a.icon === 'heart') {
+        return g('<path d="M0 21 C-27 3 -21 -18 -8 -16 C-3 -15 0 -11 0 -8 C0 -11 3 -15 8 -16 C21 -18 27 3 0 21Z"/>');
+      }
+      if (a.icon === 'flag') {
+        return g('<rect x="-13" y="-23" width="3.4" height="46" rx="1.7"/>' +
+                 '<path d="M-9.6 -22 C1 -28 7 -15 19 -21 V3 C7 9 1 -4 -9.6 2Z"/>');
+      }
+      if (a.icon === 'team') {
+        return g('<circle cx="-15" cy="-6" r="5.5"/><circle cx="15" cy="-6" r="5.5"/><circle cx="0" cy="-10" r="7"/>' +
+                 '<path d="M-26 20 a11 13 0 0 1 22 0Z"/><path d="M4 20 a11 13 0 0 1 22 0Z"/><path d="M-13 20 a13 16 0 0 1 26 0Z"/>');
+      }
+      return '';
+    }
+
+    function medalSVG(a, small) {
+      const t = TIERS[a.tier];
+      let diamonds = '';
+      for (let i = 0; i < 20; i++) {
+        diamonds += '<rect x="-2.3" y="-2.3" width="4.6" height="4.6" rx=".6" fill="' + t.orn + '" opacity=".85" transform="translate(60 86) rotate(' + (i * 18) + ') translate(0 -39) rotate(45)"/>';
+      }
+      return '<svg viewBox="0 0 120 134" role="img" aria-label="' + a.title + '">' +
+        '<polygon points="30,0 52,0 74,66 52,66" fill="url(#rb-red)"/>' +
+        '<polygon points="90,0 68,0 46,66 68,66" fill="url(#rb-green)"/>' +
+        '<polygon points="30,0 52,0 52.6,2.4 30.6,2.4" fill="#000" opacity=".18"/>' +
+        '<polygon points="90,0 68,0 67.4,2.4 89.4,2.4" fill="#000" opacity=".18"/>' +
+        '<circle cx="60" cy="86" r="45" fill="#000" opacity=".16"/>' +
+        '<circle cx="60" cy="86" r="44" fill="url(#rim-' + a.tier + ')"/>' +
+        '<circle cx="60" cy="86" r="44" fill="none" stroke="#000" stroke-opacity=".22" stroke-width="1"/>' +
+        diamonds +
+        '<circle cx="60" cy="86" r="33.5" fill="url(#face-' + a.tier + ')"/>' +
+        '<circle cx="60" cy="86" r="33.5" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="1.4"/>' +
+        '<circle cx="60" cy="86" r="30" fill="none" stroke="#000" stroke-opacity=".16" stroke-width="1"/>' +
+        '<path d="M32 78 A29 29 0 0 1 66 57.6 A40 40 0 0 0 32 78Z" fill="#fff" opacity=".24"/>' +
+        iconSVG(a, t) +
+        '</svg>';
+    }
+
+    const lockIcon = '<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+
+    function progress(a) {
+      const have = Math.min(stats[a.stat] || 0, a.need);
+      return { have, done: have >= a.need, pct: Math.round(have / a.need * 100) };
+    }
+
+    const grid = document.getElementById('grid');
+    grid.innerHTML = ACHIEVEMENTS.map(a => {
+      const p = progress(a);
+      return '<button class="medal ' + (p.done ? 'done' : 'locked') + '" type="button" data-id="' + a.id + '">' +
+        (p.done ? '' : '<span class="lock">' + lockIcon + '</span>') +
+        medalSVG(a) +
+        '<span class="name">' + a.title + '</span>' +
+        '<span class="state">' + (p.done ? 'Получено' : p.have + ' из ' + a.need) + '</span>' +
+        '</button>';
+    }).join('');
+
+    const earned = ACHIEVEMENTS.filter(a => progress(a).done).length;
+    document.getElementById('summary').textContent = 'Получено ' + earned + ' из ' + ACHIEVEMENTS.length;
+
+    const upcoming = ACHIEVEMENTS.map(a => ({ a, p: progress(a) })).filter(x => !x.p.done).sort((x, y) => y.p.pct - x.p.pct)[0];
+    if (upcoming) {
+      const left = upcoming.a.need - upcoming.p.have;
+      const unit = upcoming.a.stat === 'invited' ? ['друг', 'друга', 'друзей'] : ['мероприятие', 'мероприятия', 'мероприятий'];
+      const word = (n, f) => { const m = n % 10, h = n % 100; return h > 10 && h < 20 ? f[2] : m === 1 ? f[0] : m > 1 && m < 5 ? f[1] : f[2]; };
+      const nx = document.getElementById('next');
+      nx.hidden = false;
+      nx.innerHTML = '<div class="mini">' + medalSVG(upcoming.a) + '</div>' +
+        '<div class="txt"><b>Ближайшая: «' + upcoming.a.title + '»</b>' +
+        '<span>Осталось ' + left + ' ' + word(left, unit) + '</span>' +
+        '<div class="bar"><i style="width:' + upcoming.p.pct + '%"></i></div></div>';
+      nx.querySelector('svg').style.filter = 'drop-shadow(0 4px 5px rgba(0,0,0,.3))';
+    }
+
+    const overlay = document.getElementById('overlay');
+    const sheet = document.getElementById('sheet');
+
+    function openSheet(id) {
+      const a = ACHIEVEMENTS.find(x => x.id === id);
+      const p = progress(a);
+      const big = document.getElementById('sheetMedal');
+      big.className = 'big' + (p.done ? '' : ' locked');
+      big.innerHTML = medalSVG(a);
+      document.getElementById('sheetTitle').textContent = a.title;
+      document.getElementById('sheetDesc').textContent = a.desc;
+      document.querySelector('#sheetBar i').style.width = p.pct + '%';
+      document.getElementById('sheetCount').textContent = p.done ? 'Получено' : p.have + ' из ' + a.need;
+      overlay.classList.add('show');
+      sheet.classList.add('show');
+      if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred(p.done ? 'medium' : 'light');
+    }
+    function closeSheet() {
+      overlay.classList.remove('show');
+      sheet.classList.remove('show');
+    }
+
+    grid.addEventListener('click', e => {
+      const b = e.target.closest('.medal');
+      if (b) openSheet(b.dataset.id);
+    });
+    overlay.addEventListener('click', closeSheet);
+    document.getElementById('sheetClose').addEventListener('click', closeSheet);
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+  </script>
+</body>
+</html>

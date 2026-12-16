@@ -431,6 +431,12 @@ body::before {
 :focus-visible { outline-color: var(--b-red); }
 .toast:not(.error) { border-left: 4px solid var(--b-green); }
 
+    /* Ссылка на раздел «Достижения» */
+    .cabinet-menu { margin-top: 20px; }
+    .cabinet-menu .menu-txt { flex: 1; min-width: 0; display: block; }
+    .cabinet-menu .menu-txt strong { display: block; font-size: 16px; font-weight: 700; }
+    .cabinet-menu .menu-txt span { display: block; margin-top: 2px; font-size: 13px; color: var(--muted); }
+    .cabinet-menu .chev { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: 0.5; }
   </style>
 </head>
 <body>
@@ -507,6 +513,15 @@ body::before {
         </div>
       </section>
     </div>
+
+    <a class="menu-card cabinet-menu" href="/achievements">
+      <span class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="9" r="5"/><path d="M8.5 13.5L7 22l5-2.5L17 22l-1.5-8.5"/></svg></span>
+      <span class="menu-txt">
+        <strong>Достижения</strong>
+        <span>Медали и прогресс активности</span>
+      </span>
+      <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+    </a>
 
     <h2 class="section-title">Данные профиля</h2>
     <div class="group">
