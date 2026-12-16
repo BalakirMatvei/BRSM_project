@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>БРСМ — Регистрация или вход</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #edf0f7;
+      --surface: #ffffff;
+      --ink: #0d1a3b;
+      --muted: #66728d;
+      --line: #e7eaf2;
+      --brand: #1240b0;
+      --brand-ink: #1240b0;
+      --tint: #e8eefc;
+      --red: #c4171f;
+      --green: #1b8a45;
+    }
+    :root[data-theme="dark"] {
+      --bg: #080d1c;
+      --surface: #121931;
+      --ink: #eef1fa;
+      --muted: #8e9ab8;
+      --line: #212a49;
+      --brand: #2a5bd6;
+      --brand-ink: #8fb0ff;
+      --tint: #1b2750;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    body {
+      min-height: 100vh;
+      min-height: 100dvh;
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: 24px 16px calc(32px + env(safe-area-inset-bottom));
+      background: var(--bg);
+      color: var(--ink);
+      font-family: 'Onest', -apple-system, system-ui, sans-serif;
+      font-size: 16px;
+      line-height: 1.4;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .wrap { width: 100%; max-width: 380px; margin: 0 auto; }
+
+    .hero { text-align: center; margin-bottom: 26px; }
+    .emblem {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 64px;
+      height: 64px;
+      margin-bottom: 14px;
+      border-radius: 20px;
+      background: linear-gradient(140deg, #d92b2f 0%, #a31018 65%, #2f8f4d 100%);
+      box-shadow: 0 14px 26px -12px rgba(163, 16, 24, 0.65);
+    }
+    .emblem svg { width: 38px; height: 42px; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.3)); }
+    .hero h1 { margin: 0; font-size: 27px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
+    .hero p { margin: 6px 0 0; font-size: 15px; color: var(--muted); }
+
+    .choices { display: grid; gap: 12px; }
+
+    .choice {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 16px;
+      border-radius: 20px;
+      background: var(--surface);
+      color: var(--ink);
+      text-decoration: none;
+      box-shadow: 0 0 0 1px var(--line);
+      transition: transform 0.12s, box-shadow 0.15s;
+    }
+    .choice:active { transform: scale(0.985); }
+    .choice.primary {
+      background: var(--brand);
+      color: #fff;
+      box-shadow: 0 14px 24px -14px rgba(18, 64, 176, 0.9);
+    }
+    .choice .ic {
+      flex: none;
+      width: 44px;
+      height: 44px;
+      display: grid;
+      place-items: center;
+      border-radius: 14px;
+      background: var(--tint);
+      color: var(--brand-ink);
+    }
+    .choice.primary .ic { background: rgba(255, 255, 255, 0.18); color: #fff; }
+    .choice .ic svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .choice .txt { flex: 1; min-width: 0; }
+    .choice strong { display: block; font-size: 17px; font-weight: 700; line-height: 1.25; }
+    .choice span { display: block; margin-top: 2px; font-size: 13px; color: var(--muted); line-height: 1.3; }
+    .choice.primary span { color: rgba(255, 255, 255, 0.78); }
+    .choice .arrow { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: 0.55; }
+
+    .note { margin: 20px 10px 0; text-align: center; font-size: 13px; color: var(--muted); }
+
+    .hidden { display: none !important; }
+
+    :focus-visible { outline: 2px solid var(--brand-ink); outline-offset: 2px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <span class="emblem" aria-hidden="true">
+        <svg viewBox="0 0 120 134" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="brsmGold" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#ffe28a"/>
+              <stop offset="1" stop-color="#d89630"/>
+            </linearGradient>
+          </defs>
+          <path d="M9 8h102v71c0 24-20 39-51 47C29 118 9 103 9 79V8z" fill="#b3141c" stroke="url(#brsmGold)" stroke-width="5" stroke-linejoin="round"/>
+          <path d="M9 79c15 8 31 11 51 11s36-3 51-11c0 24-20 39-51 47C29 118 9 103 9 79z" fill="#1f8a45"/>
+          <path d="M9 72c15 9 31 13 51 13s36-4 51-13v7c-15 8-31 11-51 11S24 87 9 79z" fill="#f5efe2"/>
+          <text x="60" y="60" text-anchor="middle" font-family="Onest, Arial, sans-serif" font-size="31" font-weight="800" fill="url(#brsmGold)">БРСМ</text>
+        </svg>
+      </span>
+      <h1>БРСМ</h1>
+      <p>Регистрация или вход в аккаунт</p>
+    </header>
+
+    <nav class="choices" aria-label="Выбор действия">
+      <a class="choice primary" href="/register">
+        <span class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/><path d="M19 8v6M16 11h6"/></svg></span>
+        <span class="txt">
+          <strong>Регистрация</strong>
+          <span>Заполнить данные и получить членский билет</span>
+        </span>
+        <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+      </a>
+
+      <a class="choice" href="/login">
+        <span class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="12" r="2.2"/><path d="M13.5 10H18M13.5 14H18"/></svg></span>
+        <span class="txt">
+          <strong>Вход в аккаунт</strong>
+          <span>Уже зарегистрированы? Войдите по логину и паролю</span>
+        </span>
+        <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+      </a>
+
+      <a class="choice hidden" id="cabinetChoice" href="/cabinet">
+        <span class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="8.5" width="18" height="12" rx="3"/><path d="M3 12h18M14.5 5.5V8M14.5 14v3"/></svg></span>
+        <span class="txt">
+          <strong>Личный кабинет</strong>
+          <span>Вы уже вошли — открыть свой билет</span>
+        </span>
+        <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+      </a>
+    </nav>
+
+    <p class="note">Членский билет Белорусского республиканского союза молодёжи</p>
+  </div>
+
+  <script>
+    const tg = window.Telegram && window.Telegram.WebApp;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+    }
+    const theme = (tg && tg.colorScheme) ||
+      (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    document.documentElement.dataset.theme = theme;
+    if (tg && tg.onEvent) {
+      tg.onEvent('themeChanged', () => {
+        document.documentElement.dataset.theme = tg.colorScheme;
+      });
+    }
+
+    let hasToken = false;
+    try { hasToken = !!localStorage.getItem('brsm_token'); } catch (err) {}
+    if (hasToken) document.getElementById('cabinetChoice').classList.remove('hidden');
+  </script>
+</body>
+</html>
