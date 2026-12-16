@@ -464,7 +464,14 @@
       }
       show('stateLoad');
       try {
-        const r = await fetch('/api/profile', { headers: { Authorization: authHeader } });
+        let r = await fetch('/api/profile', { headers: { Authorization: authHeader } });
+        if (r.status === 401 && token && initData) {
+          // токен устарел/отозван — в Telegram используем initData
+          try { localStorage.removeItem('brsm_token'); } catch (err) {}
+          token = '';
+          authHeader = 'tma ' + initData;
+          r = await fetch('/api/profile', { headers: { Authorization: authHeader } });
+        }
         if (r.status === 401) {
           if (!isTelegramAuth) {
             try { localStorage.removeItem('brsm_token'); } catch (err) {}

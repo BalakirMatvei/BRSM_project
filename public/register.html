@@ -611,9 +611,31 @@
     const initData = (tg && tg.initData) || '';
     let savedToken = '';
     try { savedToken = localStorage.getItem('brsm_token') || ''; } catch (err) {}
-    const authHeader = savedToken ? 'Bearer ' + savedToken : (initData ? 'tma ' + initData : '');
-    const hasAuth = !!authHeader;
+    let authHeader = savedToken ? 'Bearer ' + savedToken : (initData ? 'tma ' + initData : '');
+    let hasAuth = !!authHeader;
     const authHeaders = () => ({ 'Authorization': authHeader });
+
+    // Если токен входа устарел/отозван, в Telegram возвращаемся к initData
+    function resetToken() {
+      savedToken = '';
+      try { localStorage.removeItem('brsm_token'); } catch (err) {}
+      authHeader = initData ? 'tma ' + initData : '';
+      hasAuth = !!authHeader;
+    }
+
+    async function fetchProfileWithAuth() {
+      let r = await fetch('/api/profile', { headers: authHeaders() });
+      if (r.status === 401 && savedToken && initData) {
+        resetToken();
+        r = await fetch('/api/profile', { headers: authHeaders() });
+      }
+      if (r.status === 401 && savedToken) {
+        resetToken();
+        return null;
+      }
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }
 
     const theme = (tg && tg.colorScheme) ||
       (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
@@ -1055,11 +1077,21 @@
       saveBtn.disabled = true;
       saveBtn.textContent = 'Сохраняем…';
       try {
-        const r = await fetch('/api/profile', {
+        const sendProfile = () => fetch('/api/profile', {
           method: 'POST',
           headers: Object.assign({ 'Content-Type': 'application/json' }, authHeaders()),
           body: JSON.stringify(values)
         });
+        let r = await sendProfile();
+        if (r.status === 401 && savedToken && initData) {
+          resetToken();
+          r = await sendProfile();
+        }
+        if (r.status === 401 && savedToken) {
+          resetToken();
+          showToast('Сессия истекла. Войдите заново', true);
+          return;
+        }
         const data = await r.json().catch(() => ({}));
         if (r.ok && data.ok) {
           clearDraft();
@@ -1084,12 +1116,13 @@
     });
 
     if (hasAuth) {
-      fetch('/api/profile', { headers: authHeaders() })
-        .then(r => {
-          if (!r.ok) throw new Error('HTTP ' + r.status);
-          return r.json();
-        })
+      fetchProfileWithAuth()
         .then(data => {
+          if (!data) {
+            saveBtn.disabled = true;
+            renderPass();
+            return;
+          }
           ['full_name', 'brsm_ticket', 'group_name'].forEach(k => {
             if (data[k]) form[k].value = data[k];
           });
