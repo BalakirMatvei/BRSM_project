@@ -34,6 +34,16 @@ FACULTIES = {
 INIT_DATA_MAX_AGE = 24 * 60 * 60  # initData старше суток не принимаем
 PBKDF2_ITERATIONS = 120_000
 SESSION_TTL = 30 * 24 * 60 * 60  # сессия по логину/паролю живёт 30 дней
+ACHIEVEMENT_RULES = {
+    'first': ('attended', 1),
+    'five': ('attended', 5),
+    'ten': ('attended', 10),
+    'vet': ('attended', 25),
+    'streak': ('streak', 3),
+    'vol': ('volunteer', 3),
+    'team': ('invited', 3),
+    'flag': ('attended', 50),
+}
 MAX_LOGIN_ATTEMPTS = 5
 LOGIN_LOCK_SECONDS = 15 * 60  # блокировка после 5 неудачных попыток — 15 минут
 
@@ -278,18 +288,67 @@ def get_achievements():
 
     row = run_sync(
         _db()
-        .prepare('SELECT attended, streak, volunteer, invited FROM activity_stats WHERE tg_id = ?')
+        .prepare('SELECT attended, streak, volunteer, invited, featured FROM activity_stats WHERE tg_id = ?')
         .bind(tg_id)
         .first()
     )
-    stats = {'attended': 0, 'streak': 0, 'volunteer': 0, 'invited': 0}
+    stats = {'attended': 0, 'streak': 0, 'volunteer': 0, 'invited': 0, 'featured': None}
     if row is not None:
-        for key in stats:
+        for key in ('attended', 'streak', 'volunteer', 'invited'):
             try:
                 stats[key] = max(0, int(getattr(row, key, 0) or 0))
             except (TypeError, ValueError):
                 pass
+        featured = getattr(row, 'featured', None)
+        stats['featured'] = str(featured) if featured is not None else None
     return jsonify(stats)
+
+
+@app.post('/api/achievements/featured')
+def set_featured_achievement():
+    tg_id = _current_tg_id()
+    if tg_id is None:
+        return jsonify({'ok': False, 'error': 'Откройте приложение через Telegram'}), 401
+
+    data = request.get_json(silent=True)
+    raw_id = data.get('achievement_id', '') if isinstance(data, dict) else ''
+    achievement_id = '' if raw_id is None else str(raw_id).strip()
+
+    if achievement_id == '':
+        featured = ''
+    else:
+        rule = ACHIEVEMENT_RULES.get(achievement_id)
+        if rule is None:
+            return jsonify({'ok': False, 'error': 'Неизвестное достижение'}), 400
+        stat_key, need = rule
+        row = run_sync(
+            _db()
+            .prepare('SELECT attended, streak, volunteer, invited FROM activity_stats WHERE tg_id = ?')
+            .bind(tg_id)
+            .first()
+        )
+        have = 0
+        if row is not None:
+            try:
+                have = max(0, int(getattr(row, stat_key, 0) or 0))
+            except (TypeError, ValueError):
+                have = 0
+        if have < need:
+            return jsonify({'ok': False, 'error': 'Достижение ещё не получено'}), 400
+        featured = achievement_id
+
+    run_sync(
+        _db()
+        .prepare(
+            """
+            INSERT INTO activity_stats (tg_id, featured) VALUES (?, ?)
+            ON CONFLICT(tg_id) DO UPDATE SET featured = excluded.featured
+            """
+        )
+        .bind(tg_id, featured)
+        .run()
+    )
+    return jsonify({'ok': True, 'featured': featured})
 
 
 @app.get('/api/profile')

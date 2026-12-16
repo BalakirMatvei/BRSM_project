@@ -36,5 +36,6 @@ CREATE TABLE IF NOT EXISTS activity_stats (
     attended INTEGER NOT NULL DEFAULT 0,
     streak INTEGER NOT NULL DEFAULT 0,
     volunteer INTEGER NOT NULL DEFAULT 0,
-    invited INTEGER NOT NULL DEFAULT 0
+    invited INTEGER NOT NULL DEFAULT 0,
+    featured TEXT
 );
