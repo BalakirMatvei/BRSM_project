@@ -14,3 +14,4 @@ node_modules/
 brsm.db
 *.log
 events_preview.html
+CLAUDE.md
