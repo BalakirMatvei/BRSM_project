@@ -1,0 +1,14 @@
+{
+	"name": "brsm-mini-app",
+	"version": "0.0.0",
+	"private": true,
+	"scripts": {
+		"dev": "uv run pywrangler dev",
+		"deploy": "uv run pywrangler deploy",
+		"db:init:local": "uv run pywrangler d1 execute brsm --local --file=schema.sql",
+		"db:init:remote": "uv run pywrangler d1 execute brsm --remote --file=schema.sql"
+	},
+	"devDependencies": {
+		"wrangler": "^4.114.0"
+	}
+}

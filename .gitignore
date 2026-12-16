@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+.wrangler/
+.idea/
+.DS_Store
+.dev.vars
+.env
+.env.*
+brsm.db
+*.log
