@@ -809,6 +809,69 @@ body { letter-spacing: -0.005em; }
 }
 .sheet .close:active { transform: translateY(1px); }
 
+
+    /* Кнопка «три точки» и закрепление медали на билете */
+    .medal { cursor: pointer; }
+    .medal .lock { right: auto; left: 8px; }
+    .medal-menu-btn {
+      position: absolute;
+      top: 8px;
+      right: 6px;
+      z-index: 2;
+      width: 28px;
+      height: 28px;
+      display: grid;
+      place-items: center;
+      padding: 0;
+      border: 0;
+      border-radius: 50%;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+    .medal-menu-btn:active { background: var(--field); color: var(--ink); }
+    .medal .medal-menu-btn svg {
+      width: 18px;
+      height: 18px;
+      margin: 0;
+      fill: currentColor;
+      stroke: none;
+      filter: none;
+      opacity: 0.75;
+    }
+    .medal.pinned {
+      box-shadow: inset 0 0 0 1.5px var(--b-gold), 0 18px 30px -22px rgba(229, 56, 59, 0.45);
+    }
+    .medal.pinned .medal-menu-btn { color: var(--b-red); }
+    .action-medal { width: 70px; margin: 0 auto 6px; }
+    .action-medal svg { display: block; width: 100%; height: auto; filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.28)); }
+    .action-medal.locked svg { filter: saturate(0.3) brightness(0.7); opacity: 0.8; }
+    .action-sheet h2 { margin-top: 8px; font-size: 21px; }
+    .action-sheet .close { margin-top: 14px; }
+    .action-sheet .close:disabled { opacity: 0.55; }
+    .action-sheet .action-cancel {
+      margin-top: 10px;
+      background: var(--surface) !important;
+      color: var(--ink) !important;
+      box-shadow: inset 0 0 0 1px var(--line) !important;
+    }
+    .action-status { min-height: 18px; margin: 8px 0 0; font-size: 13px; color: var(--err); }
+
+    /* Возвращаем компактную подпись статуса медали (перебиваем общий .state из кабинета) */
+    .medal .state {
+      display: block;
+      margin-top: 2px;
+      padding: 0;
+      border-radius: 0;
+      background: transparent;
+      box-shadow: none;
+      font-size: 12px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .medal.done .state { color: var(--b-green); font-weight: 600; }
+    :root[data-theme="dark"] .medal.done .state { color: #43d19a; }
   </style>
 </head>
 <body>
@@ -845,6 +908,17 @@ body { letter-spacing: -0.005em; }
     <button class="close" id="sheetClose" type="button">Закрыть</button>
   </div>
 
+  <div class="overlay" id="actionOverlay"></div>
+  <div class="sheet action-sheet" id="actionSheet" role="dialog" aria-modal="true" aria-labelledby="actionTitle">
+    <div class="grab"></div>
+    <div class="action-medal" id="actionMedal"></div>
+    <h2 id="actionTitle"></h2>
+    <p id="actionDesc"></p>
+    <p class="action-status" id="actionStatus"></p>
+    <button class="close" id="actionPin" type="button">Закрепить на билете</button>
+    <button class="close action-cancel" id="actionCancel" type="button">Отмена</button>
+  </div>
+
   <script>
     const tg = window.Telegram && window.Telegram.WebApp;
     if (tg) { tg.ready(); tg.expand(); }
@@ -857,6 +931,7 @@ body { letter-spacing: -0.005em; }
     }
 
     let stats = { attended: 0, streak: 0, volunteer: 0, invited: 0 };
+    let featuredId = null;
 
     const ACHIEVEMENTS = [
       { id: 'first',  title: 'Первый шаг',  desc: 'Придите на своё первое мероприятие БРСМ.',          stat: 'attended',  need: 1,  tier: 'bronze',  icon: 'star' },
@@ -965,12 +1040,16 @@ body { letter-spacing: -0.005em; }
     function render() {
       grid.innerHTML = ACHIEVEMENTS.map(a => {
       const p = progress(a);
-      return '<button class="medal ' + (p.done ? 'done' : 'locked') + '" type="button" data-id="' + a.id + '">' +
+      const pinned = featuredId && featuredId === a.id ? ' pinned' : '';
+      return '<div class="medal ' + (p.done ? 'done' : 'locked') + pinned + '" role="button" tabindex="0" data-id="' + a.id + '">' +
         (p.done ? '' : '<span class="lock">' + lockIcon + '</span>') +
+        '<button type="button" class="medal-menu-btn" data-menu-id="' + a.id + '" aria-label="Закрепить медаль на билете">' +
+        '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg>' +
+        '</button>' +
         medalSVG(a) +
         '<span class="name">' + a.title + '</span>' +
         '<span class="state">' + (p.done ? 'Получено' : p.have + ' из ' + a.need) + '</span>' +
-        '</button>';
+        '</div>';
     }).join('');
 
       const earned = ACHIEVEMENTS.filter(a => progress(a).done).length;
@@ -979,11 +1058,11 @@ body { letter-spacing: -0.005em; }
       document.getElementById('overallBar').style.width = Math.round(earned / ACHIEVEMENTS.length * 100) + '%';
 
       const upcoming = ACHIEVEMENTS.map(a => ({ a, p: progress(a) })).filter(x => !x.p.done).sort((x, y) => y.p.pct - x.p.pct)[0];
+      const nx = document.getElementById('next');
       if (upcoming) {
       const left = upcoming.a.need - upcoming.p.have;
       const unit = upcoming.a.stat === 'invited' ? ['друг', 'друга', 'друзей'] : ['мероприятие', 'мероприятия', 'мероприятий'];
       const word = (n, f) => { const m = n % 10, h = n % 100; return h > 10 && h < 20 ? f[2] : m === 1 ? f[0] : m > 1 && m < 5 ? f[1] : f[2]; };
-      const nx = document.getElementById('next');
       nx.hidden = false;
       nx.innerHTML = '<div class="mini">' + medalSVG(upcoming.a) + '</div>' +
         '<div class="txt"><b>Ближайшая: «' + upcoming.a.title + '»</b>' +
@@ -1018,13 +1097,103 @@ body { letter-spacing: -0.005em; }
       sheet.classList.remove('show');
     }
 
+    const actionOverlay = document.getElementById('actionOverlay');
+    const actionSheet = document.getElementById('actionSheet');
+    let actionAchId = null;
+
+    function openAction(id) {
+      const a = ACHIEVEMENTS.find(x => x.id === id);
+      if (!a) return;
+      const p = progress(a);
+      actionAchId = id;
+      const medalBox = document.getElementById('actionMedal');
+      medalBox.className = 'action-medal' + (p.done ? '' : ' locked');
+      medalBox.innerHTML = medalSVG(a);
+      document.getElementById('actionTitle').textContent = a.title;
+      document.getElementById('actionDesc').textContent = a.desc;
+      document.getElementById('actionStatus').textContent = '';
+      const pinBtn = document.getElementById('actionPin');
+      if (!p.done) {
+        pinBtn.disabled = true;
+        pinBtn.textContent = 'Сначала получите медаль';
+      } else if (featuredId === id) {
+        pinBtn.disabled = true;
+        pinBtn.textContent = 'Уже закреплена на билете';
+      } else {
+        pinBtn.disabled = false;
+        pinBtn.textContent = 'Закрепить на билете';
+      }
+      actionOverlay.classList.add('show');
+      actionSheet.classList.add('show');
+      if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
+    }
+
+    function closeAction() {
+      actionOverlay.classList.remove('show');
+      actionSheet.classList.remove('show');
+    }
+
+    async function pinMedal() {
+      if (!actionAchId) return;
+      const pinBtn = document.getElementById('actionPin');
+      const status = document.getElementById('actionStatus');
+      status.textContent = '';
+      pinBtn.disabled = true;
+      pinBtn.textContent = 'Закрепляем…';
+      const send = () => fetch('/api/achievements/featured', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: authHeader },
+        body: JSON.stringify({ achievement_id: actionAchId })
+      });
+      try {
+        let r = await send();
+        if (r.status === 401 && token && initData) {
+          try { localStorage.removeItem('brsm_token'); } catch (e) {}
+          token = '';
+          authHeader = 'tma ' + initData;
+          r = await send();
+        }
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok || !data.ok) throw new Error(data.error || 'Не удалось закрепить медаль');
+        featuredId = data.featured || null;
+        document.querySelectorAll('.medal').forEach(m => {
+          m.classList.toggle('pinned', !!featuredId && m.dataset.id === featuredId);
+        });
+        if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+        closeAction();
+      } catch (err) {
+        status.textContent = err.message || 'Не удалось закрепить медаль';
+        pinBtn.disabled = false;
+        pinBtn.textContent = 'Закрепить на билете';
+        if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('error');
+      }
+    }
+
     grid.addEventListener('click', e => {
+      const menuBtn = e.target.closest('.medal-menu-btn');
+      if (menuBtn) {
+        e.stopPropagation();
+        openAction(menuBtn.dataset.menuId);
+        return;
+      }
       const b = e.target.closest('.medal');
       if (b) openSheet(b.dataset.id);
     });
+    grid.addEventListener('keydown', e => {
+      const card = e.target.closest('.medal');
+      if (card && e.target === card && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
+        openSheet(card.dataset.id);
+      }
+    });
     overlay.addEventListener('click', closeSheet);
     document.getElementById('sheetClose').addEventListener('click', closeSheet);
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+    actionOverlay.addEventListener('click', closeAction);
+    document.getElementById('actionCancel').addEventListener('click', closeAction);
+    document.getElementById('actionPin').addEventListener('click', pinMedal);
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { closeSheet(); closeAction(); }
+    });
 
     function getToken() {
       try { return localStorage.getItem('brsm_token') || ''; } catch (err) { return ''; }
@@ -1068,6 +1237,7 @@ body { letter-spacing: -0.005em; }
             volunteer: Number(data.volunteer) || 0,
             invited: Number(data.invited) || 0
           };
+          featuredId = typeof data.featured === 'string' && data.featured ? data.featured : null;
           stateEl.hidden = true;
           grid.hidden = false;
           document.getElementById('overall').hidden = false;

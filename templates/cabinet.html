@@ -930,41 +930,6 @@ body { letter-spacing: -0.005em; }
     .ticket-medal:active { transform: scale(0.94); }
     .ticket-medal svg { display: block; width: 100%; height: auto; overflow: visible; pointer-events: none; }
 
-    .medal-btn {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      width: 100%;
-      margin-top: 14px;
-      padding: 11px 14px;
-      border: 1px solid var(--line);
-      border-radius: 16px;
-      background: var(--surface);
-      color: var(--ink);
-      font: inherit;
-      text-align: left;
-      cursor: pointer;
-      box-shadow: 0 1px 2px rgba(13, 26, 59, 0.06);
-      transition: transform 0.12s, background 0.15s;
-    }
-    .medal-btn.hidden { display: none !important; }
-    .medal-btn:active { transform: translateY(1px); background: var(--field); }
-    .medal-btn-ic {
-      flex: none;
-      width: 36px;
-      height: 36px;
-      display: grid;
-      place-items: center;
-      border-radius: 11px;
-      background: linear-gradient(145deg, rgba(229, 56, 59, 0.14), rgba(242, 193, 78, 0.2));
-      color: var(--b-red);
-    }
-    .medal-btn-ic svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-    .medal-btn-txt { flex: 1; min-width: 0; }
-    .medal-btn-txt span { display: block; font-size: 10.5px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); }
-    .medal-btn-txt b { display: block; margin-top: 2px; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .medal-btn .chev { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: 0.45; }
-
     .medal-overlay {
       position: fixed;
       inset: 0;
@@ -1117,15 +1082,6 @@ body { letter-spacing: -0.005em; }
         </div>
       </section>
     </div>
-
-    <button type="button" class="medal-btn hidden" id="medalBtn">
-      <span class="medal-btn-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="5"/><path d="M8.5 13.5L7 22l5-2.5L17 22l-1.5-8.5"/></svg></span>
-      <span class="medal-btn-txt">
-        <span>Медаль на билете</span>
-        <b id="medalBtnValue">—</b>
-      </span>
-      <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-    </button>
 
     <a class="menu-card cabinet-menu" href="/achievements">
       <span class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="9" r="5"/><path d="M8.5 13.5L7 22l5-2.5L17 22l-1.5-8.5"/></svg></span>
@@ -1468,8 +1424,6 @@ body { letter-spacing: -0.005em; }
     let achEarned = [];
     const mainEl = document.querySelector('.pass .main');
     const ticketMedalEl = document.getElementById('ticketMedal');
-    const medalBtn = document.getElementById('medalBtn');
-    const medalBtnValue = document.getElementById('medalBtnValue');
     const medalOverlay = document.getElementById('medalOverlay');
     const medalSheet = document.getElementById('medalSheet');
     const medalOptions = document.getElementById('medalOptions');
@@ -1496,14 +1450,11 @@ body { letter-spacing: -0.005em; }
         ticketMedalEl.innerHTML = medalSVG(medal);
         ticketMedalEl.classList.add('show');
         mainEl.classList.add('has-medal');
-        medalBtnValue.textContent = medal.title;
       } else {
         ticketMedalEl.innerHTML = '';
         ticketMedalEl.classList.remove('show');
         mainEl.classList.remove('has-medal');
-        medalBtnValue.textContent = achFeatured === '' ? 'Не показывать' : '—';
       }
-      medalBtn.classList.toggle('hidden', !achEarned.length);
       if (medalSheet.classList.contains('show')) renderMedalOptions();
     }
 
@@ -1589,7 +1540,6 @@ body { letter-spacing: -0.005em; }
     ticketMedalEl.addEventListener('keydown', e => {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openMedalSheet(); }
     });
-    medalBtn.addEventListener('click', openMedalSheet);
     medalOverlay.addEventListener('click', closeMedalSheet);
     document.getElementById('medalClose').addEventListener('click', closeMedalSheet);
     medalOptions.addEventListener('click', e => {
