@@ -608,6 +608,119 @@
     const sweep = document.getElementById('sweep');
     const state = { course: '', hasPassword: false };
 
+    // Черновик формы в Telegram CloudStorage (пароли не сохраняем)
+    const DRAFT_KEY = 'brsm_reg_draft';
+    const cloud = (tg && tg.CloudStorage && (!tg.isVersionAtLeast || tg.isVersionAtLeast('6.9')))
+      ? tg.CloudStorage : null;
+
+    function storageGet(key, cb) {
+      let finished = false;
+      const finish = value => { if (!finished) { finished = true; cb(value || null); } };
+      if (cloud) {
+        try {
+          cloud.getItem(key, (err, value) => {
+            if (!err && typeof value === 'string' && value) {
+              finish(value);
+            } else {
+              let fallback = null;
+              try { fallback = localStorage.getItem(key); } catch (e) {}
+              finish(fallback);
+            }
+          });
+          return;
+        } catch (e) {}
+      }
+      let fallback = null;
+      try { fallback = localStorage.getItem(key); } catch (e) {}
+      finish(fallback);
+    }
+
+    function storageSet(key, value) {
+      if (cloud) {
+        try { cloud.setItem(key, value, () => {}); return; } catch (e) {}
+      }
+      try { localStorage.setItem(key, value); } catch (e) {}
+    }
+
+    function storageRemove(key) {
+      if (cloud) {
+        try { cloud.removeItem(key, () => {}); return; } catch (e) {}
+      }
+      try { localStorage.removeItem(key); } catch (e) {}
+    }
+
+    let draftTimer = null;
+    let draftDirty = false;
+
+    function collectDraft() {
+      return {
+        full_name: form.full_name.value,
+        brsm_ticket: form.brsm_ticket.value,
+        phone: form.phone.value,
+        login: form.login.value,
+        course: state.course,
+        faculty: form.faculty.value,
+        group_name: form.group_name.value
+      };
+    }
+
+    function saveDraftNow() {
+      clearTimeout(draftTimer);
+      draftTimer = null;
+      draftDirty = false;
+      if (!hasAuth) return;
+      storageSet(DRAFT_KEY, JSON.stringify(collectDraft()));
+    }
+
+    function scheduleDraftSave() {
+      if (!hasAuth) return;
+      draftDirty = true;
+      clearTimeout(draftTimer);
+      draftTimer = setTimeout(saveDraftNow, 350);
+    }
+
+    function clearDraft() {
+      clearTimeout(draftTimer);
+      draftTimer = null;
+      draftDirty = false;
+      storageRemove(DRAFT_KEY);
+    }
+
+    function restoreDraft() {
+      storageGet(DRAFT_KEY, raw => {
+        if (!raw) {
+          renderPass();
+          return;
+        }
+        let d = null;
+        try { d = JSON.parse(raw); } catch (e) {}
+        if (!d || typeof d !== 'object') {
+          renderPass();
+          return;
+        }
+        if (typeof d.full_name === 'string') form.full_name.value = d.full_name;
+        if (typeof d.brsm_ticket === 'string') {
+          form.brsm_ticket.value = d.brsm_ticket.replace(/\D/g, '').slice(0, 6);
+        }
+        if (typeof d.phone === 'string') form.phone.value = d.phone;
+        lastPhoneDigits = form.phone.value.replace(/\D/g, '').length;
+        if (typeof d.login === 'string') form.login.value = d.login;
+        if (typeof d.group_name === 'string') form.group_name.value = d.group_name;
+        if (typeof d.faculty === 'string') {
+          const valid = Array.from(form.faculty.options).some(o => o.value === d.faculty);
+          if (valid) {
+            form.faculty.value = d.faculty;
+            form.faculty.classList.remove('is-empty');
+          }
+        }
+        if (d.course && /^[1-4]$/.test(String(d.course))) {
+          setCourse(String(d.course));
+        }
+        autosizeAll();
+        renderPass();
+      });
+    }
+
     const el = {
       name: document.getElementById('passName'),
       spec: document.getElementById('passSpec'),
@@ -829,6 +942,7 @@
       const btn = e.target.closest('button');
       if (btn) {
         setCourse(btn.dataset.v);
+        scheduleDraftSave();
         if (tg && tg.HapticFeedback) tg.HapticFeedback.selectionChanged();
       }
     });
@@ -844,7 +958,13 @@
 
     form.faculty.addEventListener('change', () => {
       form.faculty.classList.toggle('is-empty', !form.faculty.value);
+      scheduleDraftSave();
       renderPass();
+    });
+
+    window.addEventListener('pagehide', () => { if (draftDirty) saveDraftNow(); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden' && draftDirty) saveDraftNow();
     });
 
     let lastPhoneDigits = 0;
@@ -867,6 +987,7 @@
       }
       if (e.target.tagName === 'TEXTAREA') autosize(e.target);
 
+      scheduleDraftSave();
       renderPass();
     });
 
@@ -897,6 +1018,7 @@
         });
         const data = await r.json().catch(() => ({}));
         if (r.ok && data.ok) {
+          clearDraft();
           showToast('Данные сохранены');
           playSweep();
           window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -939,14 +1061,17 @@
             form.password.placeholder = 'Оставьте пустым, чтобы не менять';
             document.getElementById('currentPasswordCell').classList.remove('hidden');
           }
-          if (!data.full_name && tgUser) {
-            form.full_name.value = [tgUser.last_name, tgUser.first_name].filter(Boolean).join(' ');
+          if (!data.full_name) {
+            if (tgUser) form.full_name.value = [tgUser.last_name, tgUser.first_name].filter(Boolean).join(' ');
+            restoreDraft();
+          } else {
+            clearDraft();
+            setCourse(data.course);
           }
           autosizeAll();
-          setCourse(data.course);
           playSweep();
         })
-        .catch(() => renderPass());
+        .catch(() => restoreDraft());
     } else {
       saveBtn.disabled = true;
       renderPass();

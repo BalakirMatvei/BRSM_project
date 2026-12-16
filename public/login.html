@@ -200,6 +200,75 @@
     const formError = document.getElementById('formError');
     const submitBtn = document.getElementById('submit');
 
+    // Черновик логина в Telegram CloudStorage (пароль не сохраняем)
+    const DRAFT_KEY = 'brsm_login_draft';
+    const cloud = (tg && tg.CloudStorage && (!tg.isVersionAtLeast || tg.isVersionAtLeast('6.9')))
+      ? tg.CloudStorage : null;
+    let draftTimer = null;
+    let draftDirty = false;
+
+    function storageGet(key, cb) {
+      let finished = false;
+      const finish = value => { if (!finished) { finished = true; cb(value || null); } };
+      if (cloud) {
+        try {
+          cloud.getItem(key, (err, value) => {
+            if (!err && typeof value === 'string' && value) {
+              finish(value);
+            } else {
+              let fallback = null;
+              try { fallback = localStorage.getItem(key); } catch (e) {}
+              finish(fallback);
+            }
+          });
+          return;
+        } catch (e) {}
+      }
+      let fallback = null;
+      try { fallback = localStorage.getItem(key); } catch (e) {}
+      finish(fallback);
+    }
+
+    function storageSet(key, value) {
+      if (cloud) {
+        try { cloud.setItem(key, value, () => {}); return; } catch (e) {}
+      }
+      try { localStorage.setItem(key, value); } catch (e) {}
+    }
+
+    function storageRemove(key) {
+      if (cloud) {
+        try { cloud.removeItem(key, () => {}); return; } catch (e) {}
+      }
+      try { localStorage.removeItem(key); } catch (e) {}
+    }
+
+    function saveDraftNow() {
+      clearTimeout(draftTimer);
+      draftTimer = null;
+      draftDirty = false;
+      const login = form.login.value.trim();
+      if (login) storageSet(DRAFT_KEY, login);
+      else storageRemove(DRAFT_KEY);
+    }
+
+    function scheduleDraftSave() {
+      draftDirty = true;
+      clearTimeout(draftTimer);
+      draftTimer = setTimeout(saveDraftNow, 350);
+    }
+
+    window.addEventListener('pagehide', () => { if (draftDirty) saveDraftNow(); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden' && draftDirty) saveDraftNow();
+    });
+
+    storageGet(DRAFT_KEY, savedLogin => {
+      if (!savedLogin || form.login.value) return;
+      form.login.value = savedLogin;
+      form.password.focus();
+    });
+
     function clearErrors() {
       form.querySelectorAll('.cell').forEach(c => c.classList.remove('invalid'));
       formError.classList.remove('show');
@@ -215,6 +284,7 @@
       const cell = e.target.closest('.cell');
       if (cell) cell.classList.remove('invalid');
       formError.classList.remove('show');
+      if (e.target === form.login) scheduleDraftSave();
     });
 
     form.addEventListener('submit', async e => {
@@ -249,6 +319,9 @@
         });
         const data = await r.json().catch(() => ({}));
         if (r.ok && data.ok && data.token) {
+          clearTimeout(draftTimer);
+          draftDirty = false;
+          storageRemove(DRAFT_KEY);
           try { localStorage.setItem('brsm_token', data.token); } catch (err) {}
           if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
           window.location.href = '/cabinet';
