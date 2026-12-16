@@ -872,6 +872,52 @@ body { letter-spacing: -0.005em; }
     }
     .medal.done .state { color: var(--b-green); font-weight: 600; }
     :root[data-theme="dark"] .medal.done .state { color: #43d19a; }
+
+    /* ===== Интерактивные медали: наклон, блик и световая волна ===== */
+    .medal {
+      overflow: hidden;
+      transform: perspective(700px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+      transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.2s;
+      touch-action: pan-y;
+      will-change: transform;
+    }
+    .medal.live { transition: transform 0.06s linear, box-shadow 0.2s; }
+    .medal:active {
+      transform: perspective(700px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) scale(0.97);
+    }
+    .medal::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      border-radius: inherit;
+      background: radial-gradient(circle at var(--mx, 50%) var(--my, 30%), rgba(255, 255, 255, 0.42), transparent 56%);
+      opacity: 0;
+      transition: opacity 0.2s ease;
+      pointer-events: none;
+    }
+    .medal.live::before { opacity: 1; }
+    .medal::after {
+      content: '';
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: -70%;
+      width: 55%;
+      z-index: 1;
+      background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.5), transparent);
+      transform: skewX(-18deg);
+      opacity: 0;
+      pointer-events: none;
+    }
+    .medal.sweep::after { animation: medalSweep 0.9s ease var(--d, 0s) both; }
+    @keyframes medalSweep {
+      0% { left: -70%; opacity: 0; }
+      25% { opacity: 0.85; }
+      100% { left: 130%; opacity: 0; }
+    }
+    .medal .medal-menu-btn, .medal .lock { z-index: 2; }
+    .medal .medal-menu-btn svg, .medal .lock svg { position: relative; z-index: 1; }
   </style>
 </head>
 <body>
@@ -1035,6 +1081,7 @@ body { letter-spacing: -0.005em; }
       return { have, done: have >= a.need, pct: Math.round(have / a.need * 100) };
     }
 
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const grid = document.getElementById('grid');
 
     function render() {
@@ -1051,6 +1098,15 @@ body { letter-spacing: -0.005em; }
         '<span class="state">' + (p.done ? 'Получено' : p.have + ' из ' + a.need) + '</span>' +
         '</div>';
     }).join('');
+
+      if (!reduceMotion) {
+        grid.querySelectorAll('.medal').forEach((m, i) => {
+          m.style.setProperty('--d', (i * 0.045) + 's');
+          m.classList.remove('sweep');
+          void m.offsetWidth;
+          m.classList.add('sweep');
+        });
+      }
 
       const earned = ACHIEVEMENTS.filter(a => progress(a).done).length;
       document.getElementById('summary').textContent = 'Получено ' + earned + ' из ' + ACHIEVEMENTS.length;
@@ -1248,6 +1304,71 @@ body { letter-spacing: -0.005em; }
           render();
         })
         .catch(() => showState('Не удалось загрузить достижения. <a href="/achievements">Повторить</a>'));
+    }
+
+
+    // ===== Интерактив медалей: наклон + блик за пальцем и гироскоп =====
+    let activeMedal = null;
+
+    function tiltMedal(m, x, y) {
+      m.style.setProperty('--rx', (-y * 10).toFixed(2) + 'deg');
+      m.style.setProperty('--ry', (x * 12).toFixed(2) + 'deg');
+      m.style.setProperty('--mx', (50 + x * 50).toFixed(1) + '%');
+      m.style.setProperty('--my', (50 + y * 50).toFixed(1) + '%');
+      m.classList.add('live');
+    }
+
+    function resetMedal(m) {
+      if (!m) return;
+      m.classList.remove('live');
+      m.style.setProperty('--rx', '0deg');
+      m.style.setProperty('--ry', '0deg');
+      m.style.setProperty('--mx', '50%');
+      m.style.setProperty('--my', '30%');
+    }
+
+    if (!reduceMotion) {
+      grid.addEventListener('pointermove', e => {
+        if (e.pointerType === 'touch' && !e.buttons) {
+          // касание/перетаскивание тоже наклоняет карточку
+        }
+        const m = e.target.closest('.medal');
+        if (!m) return;
+        if (activeMedal && activeMedal !== m) resetMedal(activeMedal);
+        activeMedal = m;
+        const r = m.getBoundingClientRect();
+        const x = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width - 0.5) * 2));
+        const y = Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height - 0.5) * 2));
+        tiltMedal(m, x, y);
+      });
+
+      const release = e => {
+        const m = e.target.closest ? e.target.closest('.medal') : null;
+        if (m) resetMedal(m);
+        if (activeMedal && activeMedal === m) activeMedal = null;
+      };
+      grid.addEventListener('pointerout', e => {
+        const m = e.target.closest('.medal');
+        if (!m) return;
+        if (e.relatedTarget && m.contains(e.relatedTarget)) return;
+        resetMedal(m);
+        if (activeMedal === m) activeMedal = null;
+      });
+      grid.addEventListener('pointerup', release);
+      grid.addEventListener('pointercancel', release);
+
+      if (tg && tg.DeviceOrientation && tg.isVersionAtLeast && tg.isVersionAtLeast('8.0')) {
+        try {
+          tg.DeviceOrientation.start({ refresh_rate: 60, need_absolute: false });
+          tg.onEvent('deviceOrientationChanged', () => {
+            if (activeMedal) return;
+            const deg = 180 / Math.PI;
+            const gx = Math.max(-1, Math.min(1, (tg.DeviceOrientation.gamma * deg) / 25));
+            const by = Math.max(-1, Math.min(1, ((tg.DeviceOrientation.beta * deg) - 50) / 25));
+            grid.querySelectorAll('.medal').forEach(m => tiltMedal(m, gx, by));
+          });
+        } catch (err) {}
+      }
     }
 
     loadStats();
