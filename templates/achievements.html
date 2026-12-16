@@ -830,7 +830,7 @@ body { letter-spacing: -0.005em; }
       cursor: pointer;
       transition: background 0.15s, color 0.15s;
     }
-    .medal-menu-btn:active { background: var(--field); color: var(--ink); }
+    .medal-menu-btn:active, .medal-menu-btn:hover { background: var(--field); color: var(--ink); }
     .medal .medal-menu-btn svg {
       width: 18px;
       height: 18px;
@@ -1309,6 +1309,7 @@ body { letter-spacing: -0.005em; }
 
     // ===== Интерактив медалей: наклон + блик за пальцем и гироскоп =====
     let activeMedal = null;
+    let menuHoverMedal = null;
 
     function tiltMedal(m, x, y) {
       m.style.setProperty('--rx', (-y * 10).toFixed(2) + 'deg');
@@ -1329,11 +1330,20 @@ body { letter-spacing: -0.005em; }
 
     if (!reduceMotion) {
       grid.addEventListener('pointermove', e => {
-        if (e.pointerType === 'touch' && !e.buttons) {
-          // касание/перетаскивание тоже наклоняет карточку
+        const menuBtn = e.target.closest('.medal-menu-btn');
+        if (menuBtn) {
+          // у кнопки «три точки» карточка не должна наклоняться и уходить из-под курсора
+          const m = menuBtn.closest('.medal');
+          if (activeMedal && activeMedal !== m) resetMedal(activeMedal);
+          resetMedal(m);
+          activeMedal = null;
+          menuHoverMedal = m;
+          return;
         }
         const m = e.target.closest('.medal');
         if (!m) return;
+        if (menuHoverMedal && menuHoverMedal !== m) resetMedal(menuHoverMedal);
+        menuHoverMedal = null;
         if (activeMedal && activeMedal !== m) resetMedal(activeMedal);
         activeMedal = m;
         const r = m.getBoundingClientRect();
@@ -1346,6 +1356,7 @@ body { letter-spacing: -0.005em; }
         const m = e.target.closest ? e.target.closest('.medal') : null;
         if (m) resetMedal(m);
         if (activeMedal && activeMedal === m) activeMedal = null;
+        if (menuHoverMedal && menuHoverMedal === m) menuHoverMedal = null;
       };
       grid.addEventListener('pointerout', e => {
         const m = e.target.closest('.medal');
@@ -1353,6 +1364,7 @@ body { letter-spacing: -0.005em; }
         if (e.relatedTarget && m.contains(e.relatedTarget)) return;
         resetMedal(m);
         if (activeMedal === m) activeMedal = null;
+        if (menuHoverMedal === m) menuHoverMedal = null;
       });
       grid.addEventListener('pointerup', release);
       grid.addEventListener('pointercancel', release);
@@ -1365,7 +1377,10 @@ body { letter-spacing: -0.005em; }
             const deg = 180 / Math.PI;
             const gx = Math.max(-1, Math.min(1, (tg.DeviceOrientation.gamma * deg) / 25));
             const by = Math.max(-1, Math.min(1, ((tg.DeviceOrientation.beta * deg) - 50) / 25));
-            grid.querySelectorAll('.medal').forEach(m => tiltMedal(m, gx, by));
+            grid.querySelectorAll('.medal').forEach(m => {
+              if (m === menuHoverMedal) return;
+              tiltMedal(m, gx, by);
+            });
           });
         } catch (err) {}
       }
