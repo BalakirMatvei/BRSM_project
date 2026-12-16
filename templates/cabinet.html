@@ -285,6 +285,152 @@
     .state .btn { margin-top: 12px; }
 
     :focus-visible { outline: 2px solid var(--brand-ink); outline-offset: 2px; }
+  
+/* ===== Тематическое оформление БРСМ: вставь в конец <style> ===== */
+:root {
+  --b-red: #e5383b;
+  --b-red-deep: #a8141b;
+  --b-green: #1e9e6a;
+  --b-gold: #f2c14e;
+  --b-bg: #eef0f6;
+  --b-glow-red: rgba(229, 56, 59, 0.16);
+  --b-glow-green: rgba(30, 158, 106, 0.14);
+  --b-orn: 0.18;
+}
+:root[data-theme="dark"] {
+  --b-bg: #070b16;
+  --b-glow-red: rgba(229, 56, 59, 0.26);
+  --b-glow-green: rgba(30, 158, 106, 0.2);
+  --b-orn: 0.3;
+}
+
+body {
+  background:
+    radial-gradient(70% 38% at 100% 0%, var(--b-glow-red), transparent 72%),
+    radial-gradient(70% 34% at 0% 100%, var(--b-glow-green), transparent 72%),
+    var(--b-bg);
+  background-attachment: fixed;
+}
+
+body::before {
+  content: '';
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 40px;
+  z-index: -1;
+  pointer-events: none;
+  opacity: var(--b-orn);
+  background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'><g fill='none' stroke='%23e5383b' stroke-width='1.6'><path d='M14 2l12 12-12 12L2 14z'/><path d='M14 8l6 6-6 6-6-6z'/></g><g fill='%23e5383b'><circle cx='0' cy='0' r='1.6'/><circle cx='28' cy='0' r='1.6'/><circle cx='0' cy='28' r='1.6'/><circle cx='28' cy='28' r='1.6'/></g></svg>") repeat-x 0 4px / 28px 28px;
+  -webkit-mask-image: linear-gradient(to bottom, #000 10%, transparent 95%);
+  mask-image: linear-gradient(to bottom, #000 10%, transparent 95%);
+}
+
+.section-title::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 8px;
+  border-radius: 1.5px;
+  background: var(--b-red);
+  transform: rotate(45deg) translateY(-1px);
+}
+
+.save,
+.btn-primary {
+  position: relative;
+  overflow: hidden;
+  border: 0;
+  color: #fff;
+  background: linear-gradient(135deg, var(--b-red) 0%, var(--b-red-deep) 100%);
+  box-shadow:
+    0 12px 26px -10px rgba(229, 56, 59, 0.75),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.16);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
+}
+.save::after,
+.btn-primary::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 40%, rgba(255, 255, 255, 0.22) 50%, transparent 60%);
+  transform: translateX(-120%);
+}
+.save:not(:disabled):active::after,
+.btn-primary:active::after {
+  transform: translateX(120%);
+  transition: transform 0.55s ease;
+}
+
+.btn-secondary {
+  padding: 15px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 16px;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.06);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+:root:not([data-theme="dark"]) .btn-secondary {
+  border-color: rgba(13, 26, 59, 0.12);
+  background: rgba(255, 255, 255, 0.7);
+}
+
+.menu-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  margin-bottom: 12px;
+  overflow: hidden;
+  border-radius: 20px;
+  color: inherit;
+  text-decoration: none;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.05);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+:root:not([data-theme="dark"]) .menu-card {
+  border-color: rgba(13, 26, 59, 0.08);
+  background: rgba(255, 255, 255, 0.8);
+}
+.menu-card::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 14px;
+  bottom: 14px;
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: var(--b-green);
+}
+.menu-card.primary {
+  border-color: transparent;
+  color: #fff;
+  background: linear-gradient(135deg, var(--b-red), var(--b-red-deep));
+  box-shadow: 0 14px 30px -14px rgba(229, 56, 59, 0.8);
+}
+.menu-card.primary::before { background: var(--b-gold); }
+.menu-card:active { transform: scale(0.985); }
+
+.course button[aria-pressed="true"] { color: #fff; }
+.course .thumb {
+  background: linear-gradient(135deg, var(--b-red), var(--b-red-deep));
+  box-shadow: 0 6px 14px -6px rgba(229, 56, 59, 0.8);
+}
+.segs span.on { background: linear-gradient(90deg, var(--b-red), var(--b-gold)); }
+.cell:focus-within label { color: var(--b-red); }
+:root[data-theme="dark"] .cell:focus-within label { color: #ff7478; }
+:focus-visible { outline-color: var(--b-red); }
+.toast:not(.error) { border-left: 4px solid var(--b-green); }
+
   </style>
 </head>
 <body>
@@ -304,7 +450,7 @@
   <div class="state hidden" id="stateEmpty">
     <strong>Вы ещё не зарегистрированы</strong>
     <span>Заполните форму регистрации, чтобы получить членский билет.</span>
-    <a class="btn" href="/register">Зарегистрироваться</a>
+    <a class="btn btn-primary" href="/register">Зарегистрироваться</a>
   </div>
 
   <div class="state hidden" id="stateError">
@@ -394,7 +540,7 @@
       </div>
     </div>
 
-    <a class="btn" href="/register">Редактировать данные</a>
+    <a class="btn btn-primary" href="/register">Редактировать данные</a>
     <button type="button" class="btn btn-secondary" id="logout">Выйти из аккаунта</button>
   </main>
 
