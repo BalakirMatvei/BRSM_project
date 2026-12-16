@@ -342,6 +342,30 @@
     }
     .course button[aria-pressed="true"] { color: #fff; }
 
+    .consent-wrap { margin: 18px 6px 0; }
+    .consent-wrap .error { display: none; margin-top: 6px; font-size: 13px; color: var(--err); }
+    .consent-wrap.invalid .error { display: block; }
+    .consent { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; -webkit-user-select: none; user-select: none; }
+    .consent input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+    .consent .box {
+      flex: none;
+      width: 22px;
+      height: 22px;
+      margin-top: 1px;
+      display: grid;
+      place-items: center;
+      border-radius: 7px;
+      background: var(--field);
+      box-shadow: inset 0 0 0 1.5px var(--seg-off);
+      transition: background 0.15s, box-shadow 0.15s;
+    }
+    .consent .box svg { width: 16px; height: 16px; fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transform: scale(0.6); transition: opacity 0.15s, transform 0.15s; }
+    .consent input:checked + .box { background: var(--brand); box-shadow: none; }
+    .consent input:checked + .box svg { opacity: 1; transform: none; }
+    .consent input:focus-visible + .box { outline: 2px solid var(--brand-ink); outline-offset: 2px; }
+    .consent-wrap.invalid .box { box-shadow: inset 0 0 0 1.5px var(--err); }
+    .consent-text { font-size: 14px; line-height: 1.4; color: var(--muted); }
+
     .savebar {
       position: fixed;
       z-index: 20;
@@ -562,6 +586,15 @@
       </div>
     </div>
 
+    <div class="consent-wrap" data-field="consent">
+      <label class="consent" for="consent">
+        <input type="checkbox" id="consent" name="consent">
+        <span class="box" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+        <span class="consent-text">Я даю согласие на обработку моих персональных данных</span>
+      </label>
+      <div class="error"></div>
+    </div>
+
     <div class="savebar">
       <button type="submit" class="save" id="save">Сохранить</button>
     </div>
@@ -660,7 +693,8 @@
         login: form.login.value,
         course: state.course,
         faculty: form.faculty.value,
-        group_name: form.group_name.value
+        group_name: form.group_name.value,
+        consent: form.consent.checked
       };
     }
 
@@ -716,6 +750,7 @@
         if (d.course && /^[1-4]$/.test(String(d.course))) {
           setCourse(String(d.course));
         }
+        if (d.consent) form.consent.checked = true;
         autosizeAll();
         renderPass();
       });
@@ -916,7 +951,8 @@
         course: state.course,
         login: form.login.value.trim(),
         password: form.password.value,
-        current_password: form.current_password.value
+        current_password: form.current_password.value,
+        consent: form.consent.checked
       };
       const messages = {
         full_name: 'Введите фамилию и имя',
@@ -934,6 +970,9 @@
       });
       if (state.hasPassword && form.password.value && !form.current_password.value) {
         errors.current_password = 'Введите текущий пароль';
+      }
+      if (!form.consent.checked) {
+        errors.consent = 'Необходимо согласие на обработку персональных данных';
       }
       return { values, errors };
     }
@@ -960,6 +999,11 @@
       form.faculty.classList.toggle('is-empty', !form.faculty.value);
       scheduleDraftSave();
       renderPass();
+    });
+
+    form.consent.addEventListener('change', () => {
+      clearError('consent');
+      scheduleDraftSave();
     });
 
     window.addEventListener('pagehide', () => { if (draftDirty) saveDraftNow(); });
@@ -1000,7 +1044,7 @@
       const { values, errors } = validate();
       const keys = Object.keys(errors);
 
-      form.querySelectorAll('.cell').forEach(c => c.classList.remove('invalid'));
+      form.querySelectorAll('.cell, .consent-wrap').forEach(c => c.classList.remove('invalid'));
       if (keys.length) {
         keys.forEach(k => showError(k, errors[k]));
         form.querySelector('[data-field="' + keys[0] + '"]').scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -1061,6 +1105,7 @@
             form.password.placeholder = 'Оставьте пустым, чтобы не менять';
             document.getElementById('currentPasswordCell').classList.remove('hidden');
           }
+          if (data.full_name) form.consent.checked = true;
           if (!data.full_name) {
             if (tgUser) form.full_name.value = [tgUser.last_name, tgUser.first_name].filter(Boolean).join(' ');
             restoreDraft();
