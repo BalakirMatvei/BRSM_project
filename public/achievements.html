@@ -1115,12 +1115,15 @@ body { letter-spacing: -0.005em; }
       const pinBtn = document.getElementById('actionPin');
       if (!p.done) {
         pinBtn.disabled = true;
+        pinBtn.dataset.action = 'none';
         pinBtn.textContent = 'Сначала получите медаль';
       } else if (featuredId === id) {
-        pinBtn.disabled = true;
-        pinBtn.textContent = 'Уже закреплена на билете';
+        pinBtn.disabled = false;
+        pinBtn.dataset.action = 'unpin';
+        pinBtn.textContent = 'Открепить медаль';
       } else {
         pinBtn.disabled = false;
+        pinBtn.dataset.action = 'pin';
         pinBtn.textContent = 'Закрепить на билете';
       }
       actionOverlay.classList.add('show');
@@ -1137,13 +1140,14 @@ body { letter-spacing: -0.005em; }
       if (!actionAchId) return;
       const pinBtn = document.getElementById('actionPin');
       const status = document.getElementById('actionStatus');
+      const unpin = pinBtn.dataset.action === 'unpin';
       status.textContent = '';
       pinBtn.disabled = true;
-      pinBtn.textContent = 'Закрепляем…';
+      pinBtn.textContent = unpin ? 'Открепляем…' : 'Закрепляем…';
       const send = () => fetch('/api/achievements/featured', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: authHeader },
-        body: JSON.stringify({ achievement_id: actionAchId })
+        body: JSON.stringify({ achievement_id: unpin ? '' : actionAchId })
       });
       try {
         let r = await send();
@@ -1154,17 +1158,17 @@ body { letter-spacing: -0.005em; }
           r = await send();
         }
         const data = await r.json().catch(() => ({}));
-        if (!r.ok || !data.ok) throw new Error(data.error || 'Не удалось закрепить медаль');
-        featuredId = data.featured || null;
+        if (!r.ok || !data.ok) throw new Error(data.error || (unpin ? 'Не удалось открепить медаль' : 'Не удалось закрепить медаль'));
+        featuredId = typeof data.featured === 'string' ? data.featured : null;
         document.querySelectorAll('.medal').forEach(m => {
           m.classList.toggle('pinned', !!featuredId && m.dataset.id === featuredId);
         });
         if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
         closeAction();
       } catch (err) {
-        status.textContent = err.message || 'Не удалось закрепить медаль';
+        status.textContent = err.message || 'Не удалось сохранить';
         pinBtn.disabled = false;
-        pinBtn.textContent = 'Закрепить на билете';
+        pinBtn.textContent = unpin ? 'Открепить медаль' : 'Закрепить на билете';
         if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('error');
       }
     }
