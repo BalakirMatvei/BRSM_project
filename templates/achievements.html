@@ -815,11 +815,11 @@ body { letter-spacing: -0.005em; }
     .medal .lock { right: auto; left: 8px; }
     .medal-menu-btn {
       position: absolute;
-      top: 8px;
-      right: 6px;
+      top: 4px;
+      right: 2px;
       z-index: 2;
-      width: 28px;
-      height: 28px;
+      width: 44px;
+      height: 44px;
       display: grid;
       place-items: center;
       padding: 0;
@@ -830,10 +830,16 @@ body { letter-spacing: -0.005em; }
       cursor: pointer;
       transition: background 0.15s, color 0.15s;
     }
+    .medal-menu-btn::after {
+      content: '';
+      position: absolute;
+      inset: -6px;
+      border-radius: 50%;
+    }
     .medal-menu-btn:active, .medal-menu-btn:hover { background: var(--field); color: var(--ink); }
     .medal .medal-menu-btn svg {
-      width: 18px;
-      height: 18px;
+      width: 20px;
+      height: 20px;
       margin: 0;
       fill: currentColor;
       stroke: none;
