@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>БРСМ — Витрина кнопок</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #eef0f6;
+      --surface: #ffffff;
+      --ink: #0d1a3b;
+      --muted: #66728d;
+      --line: #e7eaf2;
+      --field: #f2f5fb;
+      --tint: #e8eefc;
+      --b-red: #e5383b;
+      --b-red-deep: #a8141b;
+      --b-green: #1e9e6a;
+      --b-gold: #f2c14e;
+      --b-bg: #eef0f6;
+      --b-glow-red: rgba(229, 56, 59, 0.16);
+      --b-glow-green: rgba(30, 158, 106, 0.14);
+    }
+    :root[data-theme="dark"] {
+      --bg: #070b16;
+      --surface: #121931;
+      --ink: #eef1fa;
+      --muted: #8e9ab8;
+      --line: #212a49;
+      --field: #19213d;
+      --tint: #1b2750;
+      --b-bg: #070b16;
+      --b-glow-red: rgba(229, 56, 59, 0.26);
+      --b-glow-green: rgba(30, 158, 106, 0.2);
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      padding: 20px 16px 40px;
+      background:
+        radial-gradient(70% 38% at 100% 0%, var(--b-glow-red), transparent 72%),
+        radial-gradient(70% 34% at 0% 100%, var(--b-glow-green), transparent 72%),
+        var(--b-bg);
+      background-attachment: fixed;
+      color: var(--ink);
+      font-family: 'Onest', -apple-system, system-ui, sans-serif;
+      font-size: 16px;
+      line-height: 1.4;
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrap { max-width: 560px; margin: 0 auto; }
+    .top { margin: 2px 4px 20px; }
+    .top h1 { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: -0.03em; }
+    .top p { margin: 6px 0 0; font-size: 14px; color: var(--muted); }
+    .theme-switch { display: flex; gap: 10px; margin-top: 14px; }
+    .section-title { margin: 26px 4px 10px; font-size: 14px; font-weight: 700; color: var(--muted); }
+    .section-title::before {
+      content: '';
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      margin-right: 8px;
+      border-radius: 1.5px;
+      background: var(--b-red);
+      transform: rotate(45deg) translateY(-1px);
+    }
+    .panel {
+      padding: 16px;
+      border-radius: 20px;
+      background: var(--surface);
+      box-shadow: inset 0 0 0 1px var(--line), 0 18px 36px -28px rgba(13, 26, 59, 0.4);
+    }
+    .panel + .panel { margin-top: 12px; }
+    .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .row + .row { margin-top: 12px; }
+    .label { width: 100%; margin-bottom: 2px; font-size: 12px; font-weight: 600; color: var(--muted); }
+    .demo-pressed { transform: scale(0.97) !important; filter: brightness(0.97); }
+    .demo-focus { outline: 2px solid var(--b-red) !important; outline-offset: 2px !important; }
+    .demo-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 14px; }
+    .demo-field { flex: 1; min-width: 220px; }
+    .demo-tabbar .tabbar { position: static; border-radius: 18px; border: 1px solid var(--line); overflow: hidden; }
+    .demo-fab-wrap { position: relative; height: 76px; }
+    .demo-fab-wrap .btn-fab { position: absolute; right: 8px; bottom: 8px; }
+    .menu-stack { display: grid; gap: 12px; }
+    .note { margin-top: 22px; font-size: 12.5px; color: var(--muted); }
+    .sheet-demo { padding: 16px; border-radius: 20px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+    .sheet-demo h3 { margin: 0 0 12px; font-size: 19px; font-weight: 800; }
+    .sheet-demo p { margin: 0 0 14px; font-size: 14px; color: var(--muted); }
+    .sheet-demo .stack { display: grid; gap: 10px; }
+    .sheet-demo .stack .btn { width: 100%; }
+    @media (prefers-reduced-motion: reduce) {
+      .demo-pressed { transform: none !important; }
+    }
+  </style>
+  <link rel="stylesheet" href="buttons.css">
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <h1>Витрина кнопок</h1>
+      <p>Единая система интерфейсных кнопок БРСМ во всех состояниях</p>
+      <div class="theme-switch">
+        <button type="button" class="btn btn-secondary btn-sm" id="themeLight">Светлая тема</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="themeDark">Тёмная тема</button>
+      </div>
+    </header>
+
+    <h2 class="section-title">Основные варианты</h2>
+    <div class="panel">
+      <div class="row">
+        <span class="label">Главная кнопка</span>
+        <button type="button" class="btn btn-primary">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+          Сохранить
+        </button>
+      </div>
+      <div class="row">
+        <span class="label">Вторичная кнопка</span>
+        <button type="button" class="btn btn-secondary">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
+          Добавить в календарь
+        </button>
+      </div>
+      <div class="row">
+        <span class="label">Третичное действие</span>
+        <button type="button" class="btn btn-ghost">Забыли данные?</button>
+      </div>
+      <div class="row">
+        <span class="label">Вы идёте</span>
+        <button type="button" class="btn btn-success">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+          Вы идёте
+        </button>
+        <button type="button" class="btn btn-success btn-sm">Вы идёте</button>
+      </div>
+      <div class="row">
+        <span class="label">Деструктивное действие</span>
+        <button type="button" class="btn btn-danger">Отменить мероприятие</button>
+      </div>
+      <div class="row">
+        <span class="label">Иконки</span>
+        <button type="button" class="btn-icon" aria-label="Закрыть">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+        <button type="button" class="btn-icon" aria-label="Назад">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+        </button>
+        <button type="button" class="btn-icon" aria-label="Меню">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <h2 class="section-title">Состояния</h2>
+    <div class="panel">
+      <div class="row">
+        <span class="label">Обычное, нажатие, фокус</span>
+        <button type="button" class="btn btn-primary">Обычное</button>
+        <button type="button" class="btn btn-primary demo-pressed">Нажатие</button>
+        <button type="button" class="btn btn-primary demo-focus">Фокус</button>
+      </div>
+      <div class="row">
+        <span class="label">Вторичная: нажатие, фокус, заблокирована</span>
+        <button type="button" class="btn btn-secondary demo-pressed">Нажатие</button>
+        <button type="button" class="btn btn-secondary demo-focus">Фокус</button>
+        <button type="button" class="btn btn-secondary" disabled>Недоступно</button>
+      </div>
+      <div class="row">
+        <span class="label">Загрузка</span>
+        <button type="button" class="btn btn-primary is-loading" aria-busy="true">
+          Сохранить
+          <span class="btn-spinner" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.6" opacity=".25"/><path d="M21 12a9 9 0 0 0-9-9" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></span>
+        </button>
+        <button type="button" class="btn btn-secondary is-loading" aria-busy="true">
+          Отправка
+          <span class="btn-spinner" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.6" opacity=".25"/><path d="M21 12a9 9 0 0 0-9-9" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></span>
+        </button>
+      </div>
+      <div class="row">
+        <span class="label">Успех после действия</span>
+        <button type="button" class="btn is-success">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+          Сохранено
+        </button>
+      </div>
+      <div class="row">
+        <span class="label">Заблокированные варианты</span>
+        <button type="button" class="btn btn-primary" disabled>Сохранить</button>
+        <button type="button" class="btn btn-success" disabled>Вы идёте</button>
+        <button type="button" class="btn btn-danger" disabled>Отменить</button>
+        <button type="button" class="btn-icon" aria-label="Закрыть" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <h2 class="section-title">Сегментный переключатель и чипы</h2>
+    <div class="panel">
+      <div class="segmented demo-seg" id="demoSeg" role="tablist" aria-label="Курс" style="--seg-count:4; --seg-index:0">
+        <span class="segmented-thumb" aria-hidden="true"></span>
+        <button type="button" role="tab" aria-selected="true" aria-pressed="true" class="active">1</button>
+        <button type="button" role="tab" aria-selected="false" aria-pressed="false">2</button>
+        <button type="button" role="tab" aria-selected="false" aria-pressed="false">3</button>
+        <button type="button" role="tab" aria-selected="false" aria-pressed="false">4</button>
+      </div>
+      <div class="row" style="margin-top: 14px">
+        <span class="label">Фильтры</span>
+        <button type="button" class="chip" aria-pressed="true">Все</button>
+        <button type="button" class="chip" aria-pressed="false">Ближайшие</button>
+        <button type="button" class="chip" aria-pressed="false">Волонтёрство</button>
+        <button type="button" class="chip" disabled>Архив</button>
+      </div>
+    </div>
+
+    <h2 class="section-title">Карточки меню</h2>
+    <div class="menu-stack">
+      <a class="menu-card primary" href="#">
+        <span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/><path d="M19 8v6M16 11h6"/></svg></span>
+        <span class="txt">
+          <strong>Регистрация</strong>
+          <span>Заполнить данные и получить членский билет</span>
+        </span>
+        <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+      </a>
+      <a class="menu-card" href="#">
+        <span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="12" r="2.2"/><path d="M13.5 10H18M13.5 14H18"/></svg></span>
+        <span class="menu-txt">
+          <strong>Вход в аккаунт</strong>
+          <span>Уже зарегистрированы? Войдите по логину и паролю</span>
+        </span>
+        <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+      </a>
+    </div>
+
+    <h2 class="section-title">Нижняя панель вкладок и плавающая кнопка</h2>
+    <div class="panel demo-tabbar">
+      <nav class="tabbar" aria-label="Разделы">
+        <a class="tabbar-item" href="#">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8.5" width="18" height="12" rx="3"/><path d="M3 12h18M14.5 5.5V8M14.5 14v3"/></svg>
+          <span>Кабинет</span>
+        </a>
+        <a class="tabbar-item active" href="#" aria-current="page">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
+          <span>Мероприятия</span>
+        </a>
+        <a class="tabbar-item" href="#">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="5"/><path d="M8.5 13.5L7 22l5-2.5L17 22l-1.5-8.5"/></svg>
+          <span>Достижения</span>
+        </a>
+      </nav>
+      <div class="demo-fab-wrap">
+        <button type="button" class="btn-fab" aria-label="Создать мероприятие">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <h2 class="section-title">Кнопки в шторке</h2>
+    <div class="panel">
+      <div class="sheet-demo">
+        <h3>Новогодний бал</h3>
+        <p>Праздничный вечер для активистов первичных организаций университета</p>
+        <div class="stack">
+          <button type="button" class="btn btn-primary">Иду</button>
+          <button type="button" class="btn btn-secondary">Добавить в календарь</button>
+          <button type="button" class="btn btn-danger">Отменить мероприятие</button>
+        </div>
+      </div>
+    </div>
+
+    <p class="note">Нажатия на кнопки сопровождаются тактильным откликом Telegram, когда приложение открыто внутри мессенджера.</p>
+  </div>
+
+  <script src="ui.js"></script>
+  <script>
+    const root = document.documentElement;
+    const tg = window.Telegram && window.Telegram.WebApp;
+    function setTheme(value) {
+      root.dataset.theme = value;
+    }
+    document.getElementById('themeLight').addEventListener('click', () => setTheme('light'));
+    document.getElementById('themeDark').addEventListener('click', () => setTheme('dark'));
+    if (location.hash === '#dark') setTheme('dark');
+    else if (location.hash === '#light') setTheme('light');
+    else if (tg && tg.colorScheme) setTheme(tg.colorScheme);
+    else setTheme(window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+
+    const seg = document.getElementById('demoSeg');
+    seg.addEventListener('click', e => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      const buttons = Array.from(seg.querySelectorAll('button'));
+      const idx = buttons.indexOf(btn);
+      seg.style.setProperty('--seg-index', String(idx));
+      buttons.forEach((b, i) => {
+        b.classList.toggle('active', i === idx);
+        b.setAttribute('aria-selected', String(i === idx));
+        b.setAttribute('aria-pressed', String(i === idx));
+      });
+    });
+
+    document.querySelectorAll('button.chip').forEach(chip => {
+      chip.addEventListener('click', () => {
+        if (chip.disabled) return;
+        const pressed = chip.getAttribute('aria-pressed') === 'true';
+        chip.setAttribute('aria-pressed', String(!pressed));
+      });
+    });
+  </script>
+</body>
+</html>

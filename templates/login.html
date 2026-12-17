@@ -765,9 +765,10 @@ body { letter-spacing: -0.005em; }
 .sheet .close:active { transform: translateY(1px); }
 
   </style>
+  <link rel="stylesheet" href="buttons.css">
 </head>
 <body>
-  <a class="back" href="/" aria-label="Назад">
+  <a class="btn btn-ghost back" href="/" aria-label="Назад">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
     Назад
   </a>
@@ -798,7 +799,7 @@ body { letter-spacing: -0.005em; }
 
     <div class="form-error" id="formError" role="alert"></div>
     <button type="submit" class="btn btn-primary" id="submit">Войти</button>
-    <a class="switch-link" href="/register">Нет аккаунта? Зарегистрироваться</a>
+    <a class="btn btn-ghost switch-link" href="/register">Нет аккаунта? Зарегистрироваться</a>
   </form>
 
   <script>
@@ -929,8 +930,8 @@ body { letter-spacing: -0.005em; }
         return;
       }
 
-      submitBtn.disabled = true;
-      submitBtn.textContent = 'Входим…';
+      if (window.BRSM) window.BRSM.setLoading(submitBtn, true);
+      else { submitBtn.disabled = true; submitBtn.textContent = 'Входим…'; }
       try {
         const r = await fetch('/api/login', {
           method: 'POST',
@@ -954,10 +955,12 @@ body { letter-spacing: -0.005em; }
         formError.textContent = 'Нет соединения. Попробуйте ещё раз';
         formError.classList.add('show');
       } finally {
+        if (window.BRSM) window.BRSM.setLoading(submitBtn, false);
         submitBtn.disabled = false;
         submitBtn.textContent = 'Войти';
       }
     });
   </script>
+  <script src="ui.js"></script>
 </body>
 </html>

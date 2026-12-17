@@ -1,11 +1,12 @@
 import os
 import sqlite3
 
-from flask import Flask, render_template, request, jsonify
+from flask import Flask, render_template, request, jsonify, send_from_directory
 
 app = Flask(__name__)
 
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'brsm.db')
+PUBLIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'public')
 FIELDS = ['full_name', 'course', 'group_name', 'specialty', 'brsm_ticket', 'phone']
 
 
@@ -53,6 +54,26 @@ def login():
 @app.route('/achievements')
 def achievements():
     return render_template('achievements.html')
+
+
+@app.route('/events')
+def events():
+    return render_template('events.html')
+
+
+@app.route('/buttons.css')
+def buttons_css():
+    return send_from_directory(PUBLIC_DIR, 'buttons.css')
+
+
+@app.route('/ui.js')
+def ui_js():
+    return send_from_directory(PUBLIC_DIR, 'ui.js')
+
+
+@app.route('/brsm-buttons-demo.html')
+def buttons_demo():
+    return send_from_directory(PUBLIC_DIR, 'brsm-buttons-demo.html')
 
 
 @app.get('/api/profile/<int:tg_id>')

@@ -87,6 +87,24 @@
       transition: transform 0.12s;
     }
     .medal:active { transform: scale(0.97); }
+    .medal-open {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      width: 100%;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      text-align: center;
+      cursor: pointer;
+      -webkit-appearance: none;
+      appearance: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .medal-open:focus-visible { outline: 2px solid var(--b-red); outline-offset: 2px; border-radius: 12px; }
+    .medal-open svg { width: 78%; margin: 0 auto; }
     .medal svg { display: block; width: 78%; margin: 0 auto; overflow: visible; filter: drop-shadow(0 8px 8px rgba(0, 0, 0, 0.28)); }
     .medal .name { display: block; margin-top: 6px; font-size: 13px; font-weight: 600; line-height: 1.2; }
     .medal .state { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -925,11 +943,12 @@ body { letter-spacing: -0.005em; }
     .medal .medal-menu-btn, .medal .lock { z-index: 2; }
     .medal .medal-menu-btn svg, .medal .lock svg { position: relative; z-index: 1; }
   </style>
+  <link rel="stylesheet" href="buttons.css">
 </head>
-<body>
+<body class="has-tabbar">
   <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs id="defs"></defs></svg>
 
-  <a class="back" href="/cabinet" aria-label="Назад">
+  <a class="btn btn-ghost back" href="/cabinet" aria-label="Назад">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
     Назад
   </a>
@@ -957,7 +976,7 @@ body { letter-spacing: -0.005em; }
     <p id="sheetDesc"></p>
     <div class="bar" id="sheetBar"><i></i></div>
     <div class="count" id="sheetCount"></div>
-    <button class="close" id="sheetClose" type="button">Закрыть</button>
+    <button class="close btn btn-primary" id="sheetClose" type="button">Закрыть</button>
   </div>
 
   <div class="overlay" id="actionOverlay"></div>
@@ -967,9 +986,24 @@ body { letter-spacing: -0.005em; }
     <h2 id="actionTitle"></h2>
     <p id="actionDesc"></p>
     <p class="action-status" id="actionStatus"></p>
-    <button class="close" id="actionPin" type="button">Закрепить на билете</button>
-    <button class="close action-cancel" id="actionCancel" type="button">Отмена</button>
+    <button class="close btn btn-primary" id="actionPin" type="button">Закрепить на билете</button>
+    <button class="close action-cancel btn btn-secondary" id="actionCancel" type="button">Отмена</button>
   </div>
+
+  <nav class="tabbar" aria-label="Разделы">
+    <a class="tabbar-item" href="/cabinet" data-tab="cabinet">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8.5" width="18" height="12" rx="3"/><path d="M3 12h18M14.5 5.5V8M14.5 14v3"/></svg>
+      <span>Кабинет</span>
+    </a>
+    <a class="tabbar-item" href="/events" data-tab="events">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
+      <span>Мероприятия</span>
+    </a>
+    <a class="tabbar-item active" href="/achievements" data-tab="achievements" aria-current="page">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="5"/><path d="M8.5 13.5L7 22l5-2.5L17 22l-1.5-8.5"/></svg>
+      <span>Достижения</span>
+    </a>
+  </nav>
 
   <script>
     const tg = window.Telegram && window.Telegram.WebApp;
@@ -1094,14 +1128,16 @@ body { letter-spacing: -0.005em; }
       grid.innerHTML = ACHIEVEMENTS.map(a => {
       const p = progress(a);
       const pinned = featuredId && featuredId === a.id ? ' pinned' : '';
-      return '<div class="medal ' + (p.done ? 'done' : 'locked') + pinned + '" role="button" tabindex="0" data-id="' + a.id + '">' +
+      return '<div class="medal ' + (p.done ? 'done' : 'locked') + pinned + '" data-id="' + a.id + '">' +
         (p.done ? '' : '<span class="lock">' + lockIcon + '</span>') +
         '<button type="button" class="medal-menu-btn" data-menu-id="' + a.id + '" aria-label="Закрепить медаль на билете">' +
         '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg>' +
         '</button>' +
+        '<button type="button" class="medal-open" aria-label="' + a.title + '">' +
         medalSVG(a) +
         '<span class="name">' + a.title + '</span>' +
         '<span class="state">' + (p.done ? 'Получено' : p.have + ' из ' + a.need) + '</span>' +
+        '</button>' +
         '</div>';
     }).join('');
 
@@ -1150,13 +1186,17 @@ body { letter-spacing: -0.005em; }
       document.getElementById('sheetDesc').textContent = a.desc;
       document.querySelector('#sheetBar i').style.width = p.pct + '%';
       document.getElementById('sheetCount').textContent = p.done ? 'Получено' : p.have + ' из ' + a.need;
+      if (sheet.classList.contains('show')) return;
       overlay.classList.add('show');
       sheet.classList.add('show');
+      if (window.BRSM) window.BRSM.pushBack(closeSheet);
       if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred(p.done ? 'medium' : 'light');
     }
     function closeSheet() {
+      if (!sheet.classList.contains('show')) return;
       overlay.classList.remove('show');
       sheet.classList.remove('show');
+      if (window.BRSM) window.BRSM.popBack();
     }
 
     const actionOverlay = document.getElementById('actionOverlay');
@@ -1188,14 +1228,18 @@ body { letter-spacing: -0.005em; }
         pinBtn.dataset.action = 'pin';
         pinBtn.textContent = 'Закрепить на билете';
       }
+      if (actionSheet.classList.contains('show')) return;
       actionOverlay.classList.add('show');
       actionSheet.classList.add('show');
+      if (window.BRSM) window.BRSM.pushBack(closeAction);
       if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
     }
 
     function closeAction() {
+      if (!actionSheet.classList.contains('show')) return;
       actionOverlay.classList.remove('show');
       actionSheet.classList.remove('show');
+      if (window.BRSM) window.BRSM.popBack();
     }
 
     async function pinMedal() {
@@ -1204,8 +1248,8 @@ body { letter-spacing: -0.005em; }
       const status = document.getElementById('actionStatus');
       const unpin = pinBtn.dataset.action === 'unpin';
       status.textContent = '';
-      pinBtn.disabled = true;
-      pinBtn.textContent = unpin ? 'Открепляем…' : 'Закрепляем…';
+      if (window.BRSM) window.BRSM.setLoading(pinBtn, true);
+      else { pinBtn.disabled = true; pinBtn.textContent = unpin ? 'Открепляем…' : 'Закрепляем…'; }
       const send = () => fetch('/api/achievements/featured', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: authHeader },
@@ -1229,6 +1273,7 @@ body { letter-spacing: -0.005em; }
         closeAction();
       } catch (err) {
         status.textContent = err.message || 'Не удалось сохранить';
+        if (window.BRSM) window.BRSM.setLoading(pinBtn, false);
         pinBtn.disabled = false;
         pinBtn.textContent = unpin ? 'Открепить медаль' : 'Закрепить на билете';
         if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('error');
@@ -1244,13 +1289,6 @@ body { letter-spacing: -0.005em; }
       }
       const b = e.target.closest('.medal');
       if (b) openSheet(b.dataset.id);
-    });
-    grid.addEventListener('keydown', e => {
-      const card = e.target.closest('.medal');
-      if (card && e.target === card && (e.key === 'Enter' || e.key === ' ')) {
-        e.preventDefault();
-        openSheet(card.dataset.id);
-      }
     });
     overlay.addEventListener('click', closeSheet);
     document.getElementById('sheetClose').addEventListener('click', closeSheet);
@@ -1401,5 +1439,6 @@ body { letter-spacing: -0.005em; }
 
     loadStats();
   </script>
+  <script src="ui.js"></script>
 </body>
 </html>

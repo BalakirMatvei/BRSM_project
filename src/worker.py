@@ -4,6 +4,7 @@ import json
 import re
 import secrets
 import time
+from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qsl
 
 from flask import Flask, jsonify, request
@@ -468,5 +469,472 @@ def save_profile():
     return jsonify({'ok': True})
 
 
-# Точка входа Cloudflare Python Worker (WSGI-адаптер)
-Default = wsgi.entrypoint(app)
+EVENT_SELECT = """
+SELECT e.id, e.title, e.description, e.location, e.starts_at, e.ends_at, e.capacity, e.status,
+    (SELECT COUNT(*) FROM event_signups s WHERE s.event_id = e.id) AS going_count,
+    EXISTS(SELECT 1 FROM event_signups s WHERE s.event_id = e.id AND s.tg_id = ?) AS i_am_going
+FROM events e
+"""
+
+
+def _now_utc():
+    return datetime.now(timezone.utc).replace(microsecond=0)
+
+
+def _parse_utc(value):
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip()
+    if text.endswith('Z') or text.endswith('z'):
+        text = text[:-1] + '+00:00'
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc).replace(microsecond=0)
+
+
+def _iso_utc(dt):
+    return dt.strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def _is_admin(tg_id):
+    row = run_sync(_db().prepare('SELECT 1 AS ok FROM admins WHERE tg_id = ?').bind(tg_id).first())
+    return row is not None
+
+
+def _fetch_event(event_id, tg_id):
+    row = run_sync(
+        _db().prepare(EVENT_SELECT + ' WHERE e.id = ?').bind(tg_id, event_id).first()
+    )
+    if row is None:
+        return None
+    capacity = getattr(row, 'capacity', None)
+    ends_at = getattr(row, 'ends_at', None)
+    return {
+        'id': int(getattr(row, 'id', 0)),
+        'title': getattr(row, 'title', '') or '',
+        'description': getattr(row, 'description', '') or '',
+        'location': getattr(row, 'location', '') or '',
+        'starts_at': getattr(row, 'starts_at', '') or '',
+        'ends_at': ends_at if ends_at else None,
+        'capacity': int(capacity) if capacity is not None else None,
+        'going_count': int(getattr(row, 'going_count', 0) or 0),
+        'i_am_going': bool(int(getattr(row, 'i_am_going', 0) or 0)),
+        'status': getattr(row, 'status', 'published') or 'published',
+    }
+
+
+def _auth_required():
+    tg_id = _current_tg_id()
+    if tg_id is None:
+        return None, (jsonify({'ok': False, 'error': 'Откройте приложение через Telegram'}), 401)
+    return tg_id, None
+
+
+def _admin_required():
+    tg_id, err = _auth_required()
+    if err is not None:
+        return None, err
+    if not _is_admin(tg_id):
+        return None, (jsonify({'ok': False, 'error': 'Недостаточно прав'}), 403)
+    return tg_id, None
+
+
+def _parse_event_payload(data, existing=None):
+    if not isinstance(data, dict):
+        data = {}
+    is_patch = existing is not None
+    result = {}
+
+    if not is_patch or 'title' in data:
+        title = _clean(data.get('title'))
+        if not 3 <= len(title) <= 100:
+            return None, 'Название должно содержать от 3 до 100 символов'
+        result['title'] = title
+
+    if not is_patch or 'description' in data:
+        raw = data.get('description', '')
+        description = str(raw if raw is not None else '').strip()
+        if len(description) > 1000:
+            return None, 'Описание не должно превышать 1000 символов'
+        result['description'] = description
+
+    if not is_patch or 'location' in data:
+        location = _clean(data.get('location'))
+        if not 2 <= len(location) <= 120:
+            return None, 'Место должно содержать от 2 до 120 символов'
+        result['location'] = location
+
+    if not is_patch or 'starts_at' in data:
+        starts = _parse_utc(data.get('starts_at'))
+        if starts is None:
+            return None, 'Укажите корректные дату и время начала'
+        if not is_patch and starts <= _now_utc():
+            return None, 'Дата начала должна быть в будущем'
+        result['starts_at'] = _iso_utc(starts)
+
+    if not is_patch or 'ends_at' in data:
+        raw_end = data.get('ends_at')
+        if raw_end is None or raw_end == '':
+            result['ends_at'] = None
+        else:
+            ends = _parse_utc(raw_end)
+            if ends is None:
+                return None, 'Укажите корректные дату и время окончания'
+            result['ends_at'] = _iso_utc(ends)
+
+    if not is_patch or 'capacity' in data:
+        raw_cap = data.get('capacity')
+        if raw_cap is None or raw_cap == '':
+            result['capacity'] = None
+        else:
+            if isinstance(raw_cap, bool):
+                return None, 'Число мест должно быть от 1 до 5000'
+            cap_text = str(raw_cap).strip()
+            if not cap_text.isdigit():
+                return None, 'Число мест должно быть от 1 до 5000'
+            cap_int = int(cap_text)
+            if not 1 <= cap_int <= 5000:
+                return None, 'Число мест должно быть от 1 до 5000'
+            result['capacity'] = cap_int
+
+    starts_final = result.get('starts_at') if 'starts_at' in result else existing.get('starts_at')
+    ends_final = result.get('ends_at') if 'ends_at' in result else existing.get('ends_at')
+    if ends_final and starts_final and ends_final <= starts_final:
+        return None, 'Окончание должно быть позже начала'
+    return result, None
+
+
+@app.get('/api/me')
+def api_me():
+    tg_id, err = _auth_required()
+    if err is not None:
+        return err
+    result = {'is_admin': _is_admin(tg_id)}
+    row = run_sync(
+        _db()
+        .prepare(
+            'SELECT full_name, course, faculty, group_name, brsm_ticket, phone, login, password_hash '
+            'FROM profiles WHERE tg_id = ?'
+        )
+        .bind(tg_id)
+        .first()
+    )
+    if row is not None:
+        for field in FIELDS:
+            result[field] = getattr(row, field, None)
+        result['login'] = getattr(row, 'login', None)
+        result['has_password'] = bool(getattr(row, 'password_hash', None))
+    return jsonify(result)
+
+
+@app.get('/api/events')
+def list_events():
+    tg_id, err = _auth_required()
+    if err is not None:
+        return err
+    scope = (request.args.get('scope') or 'upcoming').strip().lower()
+    if scope not in ('upcoming', 'mine', 'past'):
+        return jsonify({'ok': False, 'error': 'Неизвестный фильтр мероприятий'}), 400
+    db = _db()
+    if scope == 'upcoming':
+        now_iso = _iso_utc(_now_utc())
+        stmt = db.prepare(
+            EVENT_SELECT
+            + " WHERE e.starts_at > ? AND e.status = 'published' ORDER BY e.starts_at ASC"
+        ).bind(tg_id, now_iso)
+    elif scope == 'mine':
+        stmt = db.prepare(
+            EVENT_SELECT
+            + ' WHERE EXISTS (SELECT 1 FROM event_signups m WHERE m.event_id = e.id AND m.tg_id = ?) '
+            'ORDER BY e.starts_at ASC'
+        ).bind(tg_id, tg_id)
+    else:
+        now_iso = _iso_utc(_now_utc())
+        stmt = db.prepare(
+            EVENT_SELECT + ' WHERE e.starts_at <= ? ORDER BY e.starts_at DESC LIMIT 30'
+        ).bind(tg_id, now_iso)
+    res = run_sync(stmt.all())
+    rows = getattr(res, 'results', res) or []
+    items = []
+    for row in rows:
+        capacity = getattr(row, 'capacity', None)
+        ends_at = getattr(row, 'ends_at', None)
+        items.append({
+            'id': int(getattr(row, 'id', 0)),
+            'title': getattr(row, 'title', '') or '',
+            'description': getattr(row, 'description', '') or '',
+            'location': getattr(row, 'location', '') or '',
+            'starts_at': getattr(row, 'starts_at', '') or '',
+            'ends_at': ends_at if ends_at else None,
+            'capacity': int(capacity) if capacity is not None else None,
+            'going_count': int(getattr(row, 'going_count', 0) or 0),
+            'i_am_going': bool(int(getattr(row, 'i_am_going', 0) or 0)),
+            'status': getattr(row, 'status', 'published') or 'published',
+        })
+    return jsonify({'ok': True, 'events': items})
+
+
+@app.get('/api/events/<int:event_id>')
+def get_event(event_id):
+    tg_id, err = _auth_required()
+    if err is not None:
+        return err
+    event = _fetch_event(event_id, tg_id)
+    if event is None:
+        return jsonify({'ok': False, 'error': 'Мероприятие не найдено'}), 404
+    return jsonify({'ok': True, 'event': event})
+
+
+@app.post('/api/events/<int:event_id>/signup')
+def signup_event(event_id):
+    tg_id, err = _auth_required()
+    if err is not None:
+        return err
+    db = _db()
+    existing = run_sync(
+        db.prepare('SELECT 1 AS ok FROM event_signups WHERE event_id = ? AND tg_id = ?')
+        .bind(event_id, tg_id)
+        .first()
+    )
+    if existing is not None:
+        event = _fetch_event(event_id, tg_id)
+        if event is None:
+            return jsonify({'ok': False, 'error': 'Мероприятие не найдено'}), 404
+        return jsonify({'ok': True, 'event': event})
+
+    now_iso = _iso_utc(_now_utc())
+    run_sync(
+        db.prepare(
+            """
+            INSERT OR IGNORE INTO event_signups (event_id, tg_id, created_at)
+            SELECT ?, ?, ?
+            WHERE EXISTS (
+                SELECT 1 FROM events e
+                WHERE e.id = ?
+                  AND e.status = 'published'
+                  AND e.starts_at > ?
+                  AND (
+                      e.capacity IS NULL
+                      OR (SELECT COUNT(*) FROM event_signups s WHERE s.event_id = e.id) < e.capacity
+                  )
+            )
+            """
+        )
+        .bind(event_id, tg_id, now_iso, event_id, now_iso)
+        .run()
+    )
+    after = run_sync(
+        db.prepare('SELECT 1 AS ok FROM event_signups WHERE event_id = ? AND tg_id = ?')
+        .bind(event_id, tg_id)
+        .first()
+    )
+    event = _fetch_event(event_id, tg_id)
+    if after is not None and event is not None:
+        return jsonify({'ok': True, 'event': event})
+    if event is None:
+        return jsonify({'ok': False, 'error': 'Мероприятие не найдено'}), 404
+    if event['status'] == 'cancelled':
+        return jsonify({'ok': False, 'error': 'Мероприятие отменено'}), 409
+    if event['starts_at'] <= now_iso:
+        return jsonify({'ok': False, 'error': 'Мероприятие уже прошло'}), 409
+    if event['capacity'] is not None and event['going_count'] >= event['capacity']:
+        return jsonify({'ok': False, 'error': 'Свободных мест не осталось'}), 409
+    return jsonify({'ok': False, 'error': 'Не удалось записаться'}), 409
+
+
+@app.delete('/api/events/<int:event_id>/signup')
+def cancel_signup(event_id):
+    tg_id, err = _auth_required()
+    if err is not None:
+        return err
+    run_sync(
+        _db()
+        .prepare('DELETE FROM event_signups WHERE event_id = ? AND tg_id = ?')
+        .bind(event_id, tg_id)
+        .run()
+    )
+    event = _fetch_event(event_id, tg_id)
+    if event is None:
+        return jsonify({'ok': False, 'error': 'Мероприятие не найдено'}), 404
+    return jsonify({'ok': True, 'event': event})
+
+
+@app.post('/api/admin/events')
+def admin_create_event():
+    tg_id, err = _admin_required()
+    if err is not None:
+        return err
+    payload, error = _parse_event_payload(request.get_json(silent=True))
+    if error:
+        return jsonify({'ok': False, 'error': error}), 400
+    row = run_sync(
+        _db()
+        .prepare(
+            """
+            INSERT INTO events (title, description, location, starts_at, ends_at, capacity, status, created_by, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, 'published', ?, ?)
+            RETURNING id
+            """
+        )
+        .bind(
+            payload['title'],
+            payload['description'],
+            payload['location'],
+            payload['starts_at'],
+            payload['ends_at'],
+            payload['capacity'],
+            tg_id,
+            _iso_utc(_now_utc()),
+        )
+        .first()
+    )
+    event_id = int(getattr(row, 'id'))
+    return jsonify({'ok': True, 'event': _fetch_event(event_id, tg_id)}), 201
+
+
+@app.patch('/api/admin/events/<int:event_id>')
+def admin_update_event(event_id):
+    tg_id, err = _admin_required()
+    if err is not None:
+        return err
+    existing = _fetch_event(event_id, tg_id)
+    if existing is None:
+        return jsonify({'ok': False, 'error': 'Мероприятие не найдено'}), 404
+    payload, error = _parse_event_payload(request.get_json(silent=True), existing=existing)
+    if error:
+        return jsonify({'ok': False, 'error': error}), 400
+    fields = [key for key in ('title', 'description', 'location', 'starts_at', 'ends_at', 'capacity') if key in payload]
+    if fields:
+        assignments = ', '.join(f'{key} = ?' for key in fields)
+        params = [payload[key] for key in fields] + [event_id]
+        run_sync(_db().prepare(f'UPDATE events SET {assignments} WHERE id = ?').bind(*params).run())
+    return jsonify({'ok': True, 'event': _fetch_event(event_id, tg_id)})
+
+
+@app.post('/api/admin/events/<int:event_id>/cancel')
+def admin_cancel_event(event_id):
+    tg_id, err = _admin_required()
+    if err is not None:
+        return err
+    existing = _fetch_event(event_id, tg_id)
+    if existing is None:
+        return jsonify({'ok': False, 'error': 'Мероприятие не найдено'}), 404
+    run_sync(_db().prepare("UPDATE events SET status = 'cancelled' WHERE id = ?").bind(event_id).run())
+    return jsonify({'ok': True, 'event': _fetch_event(event_id, tg_id)})
+
+
+@app.get('/api/admin/events/<int:event_id>/signups')
+def admin_event_signups(event_id):
+    tg_id, err = _admin_required()
+    if err is not None:
+        return err
+    existing = _fetch_event(event_id, tg_id)
+    if existing is None:
+        return jsonify({'ok': False, 'error': 'Мероприятие не найдено'}), 404
+    res = run_sync(
+        _db()
+        .prepare(
+            """
+            SELECT p.full_name, p.group_name, p.course, p.phone, s.created_at
+            FROM event_signups s
+            LEFT JOIN profiles p ON p.tg_id = s.tg_id
+            WHERE s.event_id = ?
+            ORDER BY s.created_at ASC
+            """
+        )
+        .bind(event_id)
+        .all()
+    )
+    rows = getattr(res, 'results', res) or []
+    signups = []
+    for row in rows:
+        course = getattr(row, 'course', None)
+        signups.append({
+            'full_name': getattr(row, 'full_name', None),
+            'group_name': getattr(row, 'group_name', None),
+            'course': int(course) if course is not None else None,
+            'phone': getattr(row, 'phone', None),
+        })
+    return jsonify({'ok': True, 'event_id': event_id, 'signups': signups})
+
+
+def _format_reminder_time(starts_at):
+    parsed = _parse_utc(starts_at)
+    if parsed is None:
+        return ''
+    minsk = parsed.astimezone(timezone(timedelta(hours=3)))
+    return minsk.strftime('%d.%m в %H:%M')
+
+
+async def _send_telegram_message(token, chat_id, text):
+    from workers import fetch as workers_fetch
+
+    url = f'https://api.telegram.org/bot{token}/sendMessage'
+    await workers_fetch(
+        url,
+        method='POST',
+        headers={'Content-Type': 'application/json'},
+        body=json.dumps({'chat_id': chat_id, 'text': text}, ensure_ascii=False),
+    )
+
+
+def _send_event_reminders(env):
+    token = str(getattr(env, 'BOT_TOKEN', '') or '')
+    if not token:
+        return
+    db = env.DB
+    now = _now_utc()
+    now_iso = _iso_utc(now)
+    for kind, hours, label in (('24h', 24, 'через 24 часа'), ('1h', 1, 'через 1 час')):
+        until = _iso_utc(now + timedelta(hours=hours))
+        start_from = _iso_utc(now + timedelta(hours=hours - 1)) if kind == '24h' else now_iso
+        res = run_sync(
+            db.prepare(
+                """
+                SELECT e.id AS event_id, e.title, e.location, e.starts_at, s.tg_id
+                FROM events e
+                JOIN event_signups s ON s.event_id = e.id
+                WHERE e.status = 'published'
+                  AND e.starts_at > ?
+                  AND e.starts_at <= ?
+                  AND NOT EXISTS (
+                      SELECT 1 FROM event_reminders r
+                      WHERE r.event_id = e.id AND r.tg_id = s.tg_id AND r.kind = ?
+                  )
+                """
+            )
+            .bind(start_from, until, kind)
+            .all()
+        )
+        rows = getattr(res, 'results', res) or []
+        for row in rows:
+            event_id = getattr(row, 'event_id', None)
+            recipient = getattr(row, 'tg_id', None)
+            title = getattr(row, 'title', '') or ''
+            location = getattr(row, 'location', '') or ''
+            when_text = _format_reminder_time(getattr(row, 'starts_at', ''))
+            text = f'Напоминаем: мероприятие «{title}» начнётся {when_text} ({label}). Место: {location}.'
+            try:
+                run_sync(_send_telegram_message(token, recipient, text))
+            except Exception:
+                pass
+            run_sync(
+                db.prepare(
+                    'INSERT OR IGNORE INTO event_reminders (event_id, tg_id, kind, sent_at) VALUES (?, ?, ?, ?)'
+                )
+                .bind(event_id, recipient, kind, now_iso)
+                .run()
+            )
+
+
+_DefaultBase = wsgi.entrypoint(app)
+
+
+class Default(_DefaultBase):
+    async def scheduled(self, controller, env=None, ctx=None):
+        target_env = getattr(self, 'env', None) or env
+        _send_event_reminders(target_env)

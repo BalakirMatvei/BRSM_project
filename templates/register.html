@@ -1035,16 +1035,17 @@ body { letter-spacing: -0.005em; }
 .sheet .close:active { transform: translateY(1px); }
 
   </style>
+  <link rel="stylesheet" href="buttons.css">
 </head>
 <body>
-  <a class="back" href="/" aria-label="Назад">
+  <a class="btn btn-ghost back" href="/" aria-label="Назад">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
     Назад
   </a>
   <header class="top">
     <h1>Регистрация</h1>
     <p id="hello">Ваш членский билет и контакты для связи</p>
-    <a class="switch-link" href="/login">Уже есть аккаунт? Войти</a>
+    <a class="btn btn-ghost switch-link" href="/login">Уже есть аккаунт? Войти</a>
   </header>
 
   <div class="pass-wrap" id="passWrap">
@@ -1163,7 +1164,7 @@ body { letter-spacing: -0.005em; }
         <span class="ic"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></span>
         <div class="body">
           <label>Курс</label>
-          <div class="course" id="course" role="group" aria-label="Курс">
+          <div class="course segmented" id="course" role="group" aria-label="Курс" style="--seg-count:4">
             <span class="thumb"></span>
             <button type="button" data-v="1" aria-pressed="false">1</button>
             <button type="button" data-v="2" aria-pressed="false">2</button>
@@ -1216,7 +1217,7 @@ body { letter-spacing: -0.005em; }
     </div>
 
     <div class="savebar">
-      <button type="submit" class="save" id="save">Сохранить</button>
+      <button type="submit" class="save btn btn-primary" id="save">Сохранить</button>
     </div>
   </form>
 
@@ -1694,8 +1695,9 @@ body { letter-spacing: -0.005em; }
         return;
       }
 
-      saveBtn.disabled = true;
-      saveBtn.textContent = 'Сохраняем…';
+      if (window.BRSM) window.BRSM.setLoading(saveBtn, true);
+      else { saveBtn.disabled = true; saveBtn.textContent = 'Сохраняем…'; }
+      let savedOk = false;
       try {
         const sendProfile = () => fetch('/api/profile', {
           method: 'POST',
@@ -1719,7 +1721,12 @@ body { letter-spacing: -0.005em; }
           playSweep();
           window.scrollTo({ top: 0, behavior: 'smooth' });
           if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
-          setTimeout(() => { window.location.href = '/cabinet'; }, 800);
+          savedOk = true;
+          if (window.BRSM) {
+            window.BRSM.setLoading(saveBtn, false);
+            window.BRSM.flashSuccess(saveBtn, 'Сохранено', 1100);
+          }
+          setTimeout(() => { window.location.href = '/cabinet'; }, 900);
         } else {
           showToast(data.error || 'Не удалось сохранить', true);
           if (data.error && state.hasPassword && form.password.value && /парол/i.test(data.error)) {
@@ -1730,8 +1737,11 @@ body { letter-spacing: -0.005em; }
       } catch (err) {
         showToast('Нет соединения. Попробуйте ещё раз', true);
       } finally {
-        saveBtn.disabled = !hasAuth;
-        saveBtn.textContent = 'Сохранить';
+        if (!savedOk) {
+          if (window.BRSM) window.BRSM.setLoading(saveBtn, false);
+          saveBtn.disabled = !hasAuth;
+          saveBtn.textContent = 'Сохранить';
+        }
       }
     });
 
@@ -1781,5 +1791,6 @@ body { letter-spacing: -0.005em; }
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(autosizeAll);
     if (window.ResizeObserver) new ResizeObserver(autosizeAll).observe(form.full_name.parentElement);
   </script>
+  <script src="ui.js"></script>
 </body>
 </html>
