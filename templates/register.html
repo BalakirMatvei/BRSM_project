@@ -1726,7 +1726,7 @@ body { letter-spacing: -0.005em; }
             window.BRSM.setLoading(saveBtn, false);
             window.BRSM.flashSuccess(saveBtn, 'Сохранено', 1100);
           }
-          setTimeout(() => { window.location.href = '/cabinet'; }, 900);
+          setTimeout(() => { window.location.href = '/events'; }, 900);
         } else {
           showToast(data.error || 'Не удалось сохранить', true);
           if (data.error && state.hasPassword && form.password.value && /парол/i.test(data.error)) {

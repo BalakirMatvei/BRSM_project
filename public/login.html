@@ -945,7 +945,7 @@ body { letter-spacing: -0.005em; }
           storageRemove(DRAFT_KEY);
           try { localStorage.setItem('brsm_token', data.token); } catch (err) {}
           if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
-          window.location.href = '/cabinet';
+          window.location.href = '/events';
         } else {
           formError.textContent = data.error || 'Не удалось войти';
           formError.classList.add('show');
