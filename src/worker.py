@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+import logging
 import re
 import secrets
 import time
@@ -13,6 +14,7 @@ from werkzeug.exceptions import HTTPException
 from workers import wsgi
 
 app = Flask(__name__)
+_log = logging.getLogger('brsm')
 app.json.ensure_ascii = False
 app.json.sort_keys = False
 
@@ -32,9 +34,9 @@ FACULTIES = {
     'Филологический',
     'Юридический',
 }
-INIT_DATA_MAX_AGE = 24 * 60 * 60  # initData старше суток не принимаем
+INIT_DATA_MAX_AGE = 24 * 60 * 60
 PBKDF2_ITERATIONS = 120_000
-SESSION_TTL = 30 * 24 * 60 * 60  # сессия по логину/паролю живёт 30 дней
+SESSION_TTL = 30 * 24 * 60 * 60
 ACHIEVEMENT_RULES = {
     'first': ('attended', 1),
     'five': ('attended', 5),
@@ -46,21 +48,18 @@ ACHIEVEMENT_RULES = {
     'flag': ('attended', 50),
 }
 MAX_LOGIN_ATTEMPTS = 5
-LOGIN_LOCK_SECONDS = 15 * 60  # блокировка после 5 неудачных попыток — 15 минут
+LOGIN_LOCK_SECONDS = 15 * 60
 
 
 def _env():
-    """Доступ к окружению Worker (привязки D1, секреты)."""
     return request.environ['workers.env']
 
 
 def _db():
-    """D1-база, привязанная как binding DB в wrangler.jsonc."""
     return _env().DB
 
 
 def _verify_init_data(init_data, bot_token):
-    """Проверяет подпись Telegram WebApp initData и возвращает tg_id."""
     if not init_data or not bot_token:
         return None
 
@@ -93,7 +92,6 @@ def _verify_init_data(init_data, bot_token):
 
 
 def _current_tg_id():
-    """tg_id из проверенного initData (tma) или активной сессии (Bearer)."""
     header = request.headers.get('Authorization', '')
     if header.startswith('tma '):
         bot_token = str(getattr(_env(), 'BOT_TOKEN', '') or '')
@@ -201,7 +199,6 @@ def login():
             response.headers['Retry-After'] = str(locked_until - now)
             return response, 429
         if locked_until:
-            # срок блокировки истёк — начинаем счёт заново
             run_sync(_db().prepare('DELETE FROM login_attempts WHERE login = ?').bind(login_name).run())
         else:
             failed_count = int(getattr(attempts, 'failed_count', 0) or 0)
@@ -364,6 +361,7 @@ def get_profile():
     result = {f: getattr(row, f, None) for f in FIELDS}
     result['login'] = getattr(row, 'login', None)
     result['has_password'] = bool(getattr(row, 'password_hash', None))
+    result['can_notify'] = bool(getattr(row, 'can_notify', 0))
     return jsonify(result)
 
 
@@ -411,9 +409,15 @@ def save_profile():
         return jsonify({'ok': False, 'error': 'Логин: 3–32 символа (латиница, цифры, . _ -)'}), 400
 
     existing = run_sync(
-        _db().prepare('SELECT password_hash FROM profiles WHERE tg_id = ?').bind(tg_id).first()
+        _db().prepare('SELECT password_hash, can_notify FROM profiles WHERE tg_id = ?').bind(tg_id).first()
     )
     existing_hash = getattr(existing, 'password_hash', None) if existing is not None else None
+    if 'can_notify' in data:
+        can_notify = 1 if data.get('can_notify') is True else 0
+    elif existing is not None:
+        can_notify = 1 if bool(getattr(existing, 'can_notify', 0)) else 0
+    else:
+        can_notify = 0
 
     if password:
         if not 8 <= len(password) <= 72:
@@ -433,14 +437,14 @@ def save_profile():
     params = [tg_id] + [
         course if f == 'course' else values[f]
         for f in FIELDS
-    ] + [login, password_hash]
+    ] + [login, password_hash, can_notify]
     try:
         run_sync(
             _db()
             .prepare(
                 """
-                INSERT INTO profiles (tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, login, password_hash)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO profiles (tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, login, password_hash, can_notify)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(tg_id) DO UPDATE SET
                     full_name = excluded.full_name,
                     course = excluded.course,
@@ -449,14 +453,14 @@ def save_profile():
                     brsm_ticket = excluded.brsm_ticket,
                     phone = excluded.phone,
                     login = excluded.login,
-                    password_hash = excluded.password_hash
+                    password_hash = excluded.password_hash,
+                    can_notify = excluded.can_notify
                 """
             )
             .bind(*params)
             .run()
         )
         if password:
-            # при смене пароля старые сессии по паролю становятся недействительными
             run_sync(_db().prepare('DELETE FROM sessions WHERE tg_id = ?').bind(tg_id).run())
     except Exception as exc:
         text = str(exc)
@@ -613,21 +617,23 @@ def api_me():
     tg_id, err = _auth_required()
     if err is not None:
         return err
-    result = {'is_admin': _is_admin(tg_id)}
+    result = {'is_admin': _is_admin(tg_id), 'profile_exists': False, 'can_notify': False}
     row = run_sync(
         _db()
         .prepare(
-            'SELECT full_name, course, faculty, group_name, brsm_ticket, phone, login, password_hash '
+            'SELECT full_name, course, faculty, group_name, brsm_ticket, phone, login, password_hash, can_notify '
             'FROM profiles WHERE tg_id = ?'
         )
         .bind(tg_id)
         .first()
     )
     if row is not None:
+        result['profile_exists'] = True
         for field in FIELDS:
             result[field] = getattr(row, field, None)
         result['login'] = getattr(row, 'login', None)
         result['has_password'] = bool(getattr(row, 'password_hash', None))
+        result['can_notify'] = bool(getattr(row, 'can_notify', 0))
     return jsonify(result)
 
 
@@ -870,16 +876,51 @@ def _format_reminder_time(starts_at):
     return minsk.strftime('%d.%m в %H:%M')
 
 
-async def _send_telegram_message(token, chat_id, text):
+async def _async_sleep(seconds):
+    import asyncio
+
+    await asyncio.sleep(seconds)
+
+
+async def _send_telegram_message(token, chat_id, text, base_url=None):
     from workers import fetch as workers_fetch
 
-    url = f'https://api.telegram.org/bot{token}/sendMessage'
-    await workers_fetch(
+    base = (base_url or 'https://api.telegram.org').rstrip('/')
+    url = f'{base}/bot{token}/sendMessage'
+    response = await workers_fetch(
         url,
         method='POST',
         headers={'Content-Type': 'application/json'},
         body=json.dumps({'chat_id': chat_id, 'text': text}, ensure_ascii=False),
     )
+    try:
+        status = int(getattr(response, 'status', 0) or 0)
+    except (TypeError, ValueError):
+        status = 0
+    payload = {}
+    try:
+        raw = await response.text()
+        if isinstance(raw, bytes):
+            raw = raw.decode('utf-8', 'replace')
+        parsed = json.loads(raw)
+        if isinstance(parsed, dict):
+            payload = parsed
+    except Exception:
+        payload = {}
+    return status, payload
+
+
+def _retry_after_seconds(payload):
+    if not isinstance(payload, dict):
+        return 0
+    params = payload.get('parameters')
+    if not isinstance(params, dict):
+        return 0
+    try:
+        value = int(params.get('retry_after', 0) or 0)
+    except (TypeError, ValueError):
+        return 0
+    return max(0, min(value, 60))
 
 
 def _send_event_reminders(env):
@@ -887,8 +928,10 @@ def _send_event_reminders(env):
     if not token:
         return
     db = env.DB
+    base_url = str(getattr(env, 'BOT_API_BASE', '') or '')
     now = _now_utc()
     now_iso = _iso_utc(now)
+    queue = []
     for kind, hours, label in (('24h', 24, 'через 24 часа'), ('1h', 1, 'через 1 час')):
         until = _iso_utc(now + timedelta(hours=hours))
         start_from = _iso_utc(now + timedelta(hours=hours - 1)) if kind == '24h' else now_iso
@@ -898,13 +941,17 @@ def _send_event_reminders(env):
                 SELECT e.id AS event_id, e.title, e.location, e.starts_at, s.tg_id
                 FROM events e
                 JOIN event_signups s ON s.event_id = e.id
+                JOIN profiles p ON p.tg_id = s.tg_id
                 WHERE e.status = 'published'
                   AND e.starts_at > ?
                   AND e.starts_at <= ?
+                  AND p.can_notify = 1
+                  AND p.notify_blocked = 0
                   AND NOT EXISTS (
                       SELECT 1 FROM event_reminders r
                       WHERE r.event_id = e.id AND r.tg_id = s.tg_id AND r.kind = ?
                   )
+                ORDER BY e.starts_at ASC, s.tg_id ASC
                 """
             )
             .bind(start_from, until, kind)
@@ -918,10 +965,38 @@ def _send_event_reminders(env):
             location = getattr(row, 'location', '') or ''
             when_text = _format_reminder_time(getattr(row, 'starts_at', ''))
             text = f'Напоминаем: мероприятие «{title}» начнётся {when_text} ({label}). Место: {location}.'
+            queue.append((event_id, recipient, kind, text))
+
+    batch_size = 20
+    for index, (event_id, recipient, kind, text) in enumerate(queue):
+        status = 0
+        payload = {}
+        attempt = 0
+        while True:
             try:
-                run_sync(_send_telegram_message(token, recipient, text))
-            except Exception:
-                pass
+                status, payload = run_sync(
+                    _send_telegram_message(token, recipient, text, base_url or None)
+                )
+            except Exception as exc:
+                _log.warning('Telegram sendMessage failed for %s: %s', recipient, exc)
+                status = 0
+                payload = {}
+                break
+            if status == 429:
+                delay = _retry_after_seconds(payload)
+                if attempt < 3:
+                    attempt += 1
+                    if delay > 0:
+                        try:
+                            run_sync(_async_sleep(delay))
+                        except Exception:
+                            pass
+                    continue
+                _log.warning('Telegram rate limit exceeded for %s after retries', recipient)
+                break
+            break
+
+        if status == 200:
             run_sync(
                 db.prepare(
                     'INSERT OR IGNORE INTO event_reminders (event_id, tg_id, kind, sent_at) VALUES (?, ?, ?, ?)'
@@ -929,6 +1004,32 @@ def _send_event_reminders(env):
                 .bind(event_id, recipient, kind, now_iso)
                 .run()
             )
+        elif status == 403:
+            _log.warning('Telegram blocked by user %s, marking unavailable', recipient)
+            run_sync(
+                db.prepare('UPDATE profiles SET notify_blocked = 1 WHERE tg_id = ?').bind(recipient).run()
+            )
+            run_sync(
+                db.prepare(
+                    'INSERT OR IGNORE INTO event_reminders (event_id, tg_id, kind, sent_at) VALUES (?, ?, ?, ?)'
+                )
+                .bind(event_id, recipient, kind, now_iso)
+                .run()
+            )
+        else:
+            description = payload.get('description') if isinstance(payload, dict) else ''
+            _log.warning(
+                'Telegram sendMessage error for %s: status=%s %s',
+                recipient,
+                status,
+                description or '',
+            )
+
+        if (index + 1) % batch_size == 0 and index + 1 < len(queue):
+            try:
+                run_sync(_async_sleep(1.0))
+            except Exception:
+                pass
 
 
 _DefaultBase = wsgi.entrypoint(app)
@@ -936,5 +1037,7 @@ _DefaultBase = wsgi.entrypoint(app)
 
 class Default(_DefaultBase):
     async def scheduled(self, controller, env=None, ctx=None):
-        target_env = getattr(self, 'env', None) or env
+        target_env = getattr(self, 'env', None)
+        if target_env is None:
+            target_env = env
         _send_event_reminders(target_env)

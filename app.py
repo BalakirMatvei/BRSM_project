@@ -66,9 +66,24 @@ def buttons_css():
     return send_from_directory(PUBLIC_DIR, 'buttons.css')
 
 
-@app.route('/ui.js')
-def ui_js():
-    return send_from_directory(PUBLIC_DIR, 'ui.js')
+@app.route('/tokens.css')
+def tokens_css():
+    return send_from_directory(PUBLIC_DIR, 'tokens.css')
+
+
+@app.route('/styles.css')
+def styles_css():
+    return send_from_directory(PUBLIC_DIR, 'styles.css')
+
+
+@app.route('/app.js')
+def app_js():
+    return send_from_directory(PUBLIC_DIR, 'app.js')
+
+
+@app.route('/debug.js')
+def debug_js():
+    return send_from_directory(PUBLIC_DIR, 'debug.js')
 
 
 @app.route('/brsm-buttons-demo.html')

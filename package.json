@@ -6,9 +6,15 @@
 		"dev": "uv run pywrangler dev",
 		"deploy": "uv run pywrangler deploy",
 		"db:init:local": "uv run pywrangler d1 execute brsm --local --file=schema.sql",
-		"db:init:remote": "uv run pywrangler d1 execute brsm --remote --file=schema.sql"
+		"db:init:remote": "uv run pywrangler d1 execute brsm --remote --file=schema.sql",
+		"test:unit": "uv run python -m unittest discover -s tests",
+		"test:e2e": "node tests/e2e.mjs",
+		"screenshots": "node tests/screenshots.mjs screenshots/current"
 	},
 	"devDependencies": {
+		"pixelmatch": "^8.0.0",
+		"playwright": "^1.66.0",
+		"pngjs": "^7.0.0",
 		"wrangler": "^4.114.0"
 	}
 }

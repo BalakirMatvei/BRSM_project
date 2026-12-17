@@ -7,7 +7,9 @@ CREATE TABLE IF NOT EXISTS profiles (
     brsm_ticket TEXT NOT NULL CHECK (length(brsm_ticket) = 6 AND brsm_ticket NOT GLOB '*[^0-9]*'),
     phone TEXT NOT NULL,
     login TEXT,
-    password_hash TEXT
+    password_hash TEXT,
+    can_notify INTEGER NOT NULL DEFAULT 0,
+    notify_blocked INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_brsm_ticket

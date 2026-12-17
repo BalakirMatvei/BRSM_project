@@ -37,7 +37,7 @@ workers_mod.WorkerEntrypoint = _BaseDefault
 sys.modules.setdefault('workers', workers_mod)
 sys.modules.setdefault('workers.wsgi', wsgi_mod)
 
-import worker  # noqa: E402
+import worker
 
 BOT_TOKEN = 'test-token'
 ADMIN_ID = 1001
@@ -161,7 +161,7 @@ class EventsApiTest(unittest.TestCase):
             INSERT INTO profiles (tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, login, password_hash)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (tg_id, full_name, course, 'Инженерный', group_name, '123456', phone, f'user{tg_id}', 'hash'),
+            (tg_id, full_name, course, 'Инженерный', group_name, str(100000 + tg_id)[-6:], phone, f'user{tg_id}', 'hash'),
         )
         self.db.conn.commit()
 
@@ -349,12 +349,22 @@ class EventsApiTest(unittest.TestCase):
     def test_cron_reminders_24h_and_1h_with_dedup(self):
         sent = []
         original = worker._send_telegram_message
+        original_sleep = worker._async_sleep
 
-        def fake_send(token, chat_id, text):
+        def fake_send(token, chat_id, text, base_url=None):
             sent.append((chat_id, text))
+            return 200, {'ok': True}
+
+        async def fake_sleep(seconds):
+            return None
 
         worker._send_telegram_message = fake_send
+        worker._async_sleep = fake_sleep
         try:
+            self._insert_profile(USER_A, 'Иванов Иван', 'СДП-ИИ-261', 2, '375291234567')
+            self._insert_profile(USER_B, 'Петров Пётр', 'ФК-21', 1, '375331112233')
+            self.db.conn.execute('UPDATE profiles SET can_notify = 1 WHERE tg_id = ?', (USER_A,))
+            self.db.conn.commit()
             for title, hours in (('Событие за сутки', 24), ('Событие через час', 1)):
                 self.db.conn.execute(
                     """
@@ -370,6 +380,10 @@ class EventsApiTest(unittest.TestCase):
                     'INSERT INTO event_signups (event_id, tg_id, created_at) VALUES (?, ?, ?)',
                     (row['id'], USER_A, iso(future(0))),
                 )
+                self.db.conn.execute(
+                    'INSERT INTO event_signups (event_id, tg_id, created_at) VALUES (?, ?, ?)',
+                    (row['id'], USER_B, iso(future(0))),
+                )
             self.db.conn.commit()
             worker._send_event_reminders(self.env)
             self.assertEqual(len(sent), 2)
@@ -381,6 +395,84 @@ class EventsApiTest(unittest.TestCase):
             self.assertEqual(len(sent), 2)
         finally:
             worker._send_telegram_message = original
+            worker._async_sleep = original_sleep
+
+    def test_cron_handles_403_429_and_errors(self):
+        self._insert_profile(USER_A, 'Иванов Иван', 'СДП-ИИ-261', 2, '375291234567')
+        self._insert_profile(USER_B, 'Петров Пётр', 'ФК-21', 1, '375331112233')
+        self.db.conn.execute('UPDATE profiles SET can_notify = 1')
+        self.db.conn.execute(
+            """
+            INSERT INTO events (title, description, location, starts_at, status, created_by)
+            VALUES ('Событие через час', '', 'Зал', ?, 'published', ?)
+            """,
+            (iso(future(1)), ADMIN_ID),
+        )
+        self.db.conn.commit()
+        event_id = self.db.conn.execute('SELECT id FROM events').fetchone()['id']
+        for tg_id in (USER_A, USER_B):
+            self.db.conn.execute(
+                'INSERT INTO event_signups (event_id, tg_id, created_at) VALUES (?, ?, ?)',
+                (event_id, tg_id, iso(future(0))),
+            )
+        self.db.conn.commit()
+        original = worker._send_telegram_message
+        original_sleep = worker._async_sleep
+        calls = []
+
+        async def fake_sleep(seconds):
+            return None
+
+        def fake_send(token, chat_id, text, base_url=None):
+            calls.append(chat_id)
+            if chat_id == USER_A:
+                statuses = [429, 200]
+                status = statuses[min(len([c for c in calls if c == USER_A]) - 1, 1)]
+                if status == 429:
+                    return 429, {'ok': False, 'parameters': {'retry_after': 1}}
+                return 200, {'ok': True}
+            return 403, {'ok': False, 'description': 'Forbidden: bot was blocked by the user'}
+
+        worker._send_telegram_message = fake_send
+        worker._async_sleep = fake_sleep
+        try:
+            worker._send_event_reminders(self.env)
+            self.assertEqual(calls.count(USER_A), 2)
+            self.assertEqual(calls.count(USER_B), 1)
+            blocked = self.db.conn.execute('SELECT notify_blocked FROM profiles WHERE tg_id = ?', (USER_B,)).fetchone()['notify_blocked']
+            self.assertEqual(blocked, 1)
+            reminders = self.db.conn.execute('SELECT COUNT(*) AS c FROM event_reminders').fetchone()['c']
+            self.assertEqual(reminders, 2)
+            worker._send_event_reminders(self.env)
+            self.assertEqual(calls.count(USER_B), 1)
+        finally:
+            worker._send_telegram_message = original
+            worker._async_sleep = original_sleep
+
+    def test_profile_can_notify_persists(self):
+        payload = {
+            'full_name': 'Иванов Иван Иванович',
+            'course': 2,
+            'faculty': 'Инженерный',
+            'group_name': 'СДП-ИИ-261',
+            'brsm_ticket': '123456',
+            'phone': '+375291234567',
+            'login': 'ivanov.i',
+            'password': 'password123',
+            'consent': True,
+            'can_notify': True,
+        }
+        response = self.client.post('/api/profile', json=payload, headers=self.headers_a)
+        self.assertEqual(response.status_code, 200)
+        me = self.client.get('/api/me', headers=self.headers_a).get_json()
+        self.assertTrue(me['profile_exists'])
+        self.assertTrue(me['can_notify'])
+        payload['can_notify'] = False
+        payload.pop('password')
+        response = self.client.post('/api/profile', json=payload, headers=self.headers_a)
+        self.assertEqual(response.status_code, 200)
+        me = self.client.get('/api/me', headers=self.headers_a).get_json()
+        self.assertFalse(me['can_notify'])
 
 
 if __name__ == '__main__':
