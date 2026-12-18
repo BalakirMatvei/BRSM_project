@@ -264,6 +264,39 @@
   background: var(--btn-glass-hover);
 }
 
+.theme-toggle {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+}
+
+.theme-toggle svg {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  transition: transform 300ms ease, opacity 300ms ease;
+}
+
+.theme-toggle .icon-sun {
+  opacity: 0;
+  transform: rotate(-90deg) scale(0.5);
+}
+
+.theme-toggle .icon-moon {
+  opacity: 1;
+  transform: rotate(0deg) scale(1);
+}
+
+:root[data-theme="dark"] .theme-toggle .icon-sun {
+  opacity: 1;
+  transform: rotate(0deg) scale(1);
+}
+
+:root[data-theme="dark"] .theme-toggle .icon-moon {
+  opacity: 0;
+  transform: rotate(90deg) scale(0.5);
+}
+
 .btn-fab {
   position: fixed;
   right: var(--s-16);
@@ -659,6 +692,7 @@ a.back.btn-ghost svg {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .theme-toggle svg,
   .btn,
   .btn::after,
   .btn-icon,

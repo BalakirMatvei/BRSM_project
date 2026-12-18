@@ -86,6 +86,11 @@ def debug_js():
     return send_from_directory(PUBLIC_DIR, 'debug.js')
 
 
+@app.route('/theme-init.js')
+def theme_init_js():
+    return send_from_directory(PUBLIC_DIR, 'theme-init.js')
+
+
 @app.route('/brsm-buttons-demo.html')
 def buttons_demo():
     return send_from_directory(PUBLIC_DIR, 'brsm-buttons-demo.html')

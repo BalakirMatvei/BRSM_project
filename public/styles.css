@@ -84,6 +84,23 @@ select {
   margin: var(--s-2) var(--s-4) var(--s-18);
 }
 
+.top-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-12);
+}
+
+.top-head h1 {
+  flex: 1;
+  min-width: 0;
+}
+
+.top-head .theme-toggle {
+  flex: none;
+  margin-top: var(--s-2);
+}
+
 .top h1 {
   display: inline-block;
   position: relative;
@@ -422,7 +439,7 @@ select {
 .field input::placeholder,
 .field textarea::placeholder {
   color: var(--muted);
-  opacity: 0.65;
+  opacity: 1;
 }
 
 .form-row {
@@ -476,7 +493,7 @@ select {
 }
 
 .toast.error {
-  background: var(--err);
+  background: var(--btn-red-2);
   color: var(--color-white);
 }
 
@@ -993,7 +1010,7 @@ body.auth-screen .toast {
 }
 
 .cell:focus-within label {
-  color: var(--b-red);
+  color: var(--link-red);
 }
 
 .cell input,
@@ -1020,7 +1037,7 @@ body.auth-screen .toast {
 .cell input::placeholder,
 .cell textarea::placeholder {
   color: var(--muted);
-  opacity: 0.6;
+  opacity: 1;
   font-weight: var(--font-weight-regular);
 }
 
@@ -1028,7 +1045,7 @@ body.auth-screen .toast {
   -webkit-appearance: none;
   appearance: none;
   padding-right: var(--s-24);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2366728d' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-image: var(--select-arrow);
   background-repeat: no-repeat;
   background-position: right var(--s-2) center;
   background-size: var(--s-18);
@@ -1473,12 +1490,8 @@ body.auth-screen .toast {
 }
 
 .medal.done .state {
-  color: var(--b-green);
+  color: var(--success-ink);
   font-weight: var(--font-weight-semibold);
-}
-
-:root[data-theme="dark"] .medal.done .state {
-  color: var(--green-bright);
 }
 
 .lock {
@@ -2007,6 +2020,7 @@ body [hidden] {
   border: 0;
   border-radius: var(--radius-sm);
   background: var(--color-white);
+  color: var(--mask-black);
   cursor: pointer;
   -webkit-appearance: none;
   appearance: none;
@@ -2043,6 +2057,7 @@ body [hidden] {
   padding: var(--s-12);
   border-radius: var(--radius-lg);
   background: var(--color-white);
+  color: var(--mask-black);
 }
 
 .qr-box svg {
@@ -2290,7 +2305,33 @@ body [hidden] {
   }
 }
 
+html.theme-animating,
+html.theme-animating * {
+  transition-property: background-color, color, border-color, fill, stroke;
+  transition-duration: 250ms;
+  transition-timing-function: ease;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 2;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  html.theme-animating,
+  html.theme-animating * {
+    transition: none !important;
+  }
+
   .view,
   .skeleton,
   .medal.sweep::after,

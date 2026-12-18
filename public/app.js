@@ -39,6 +39,8 @@
   const ICON_GROUP = '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.4c2 .7 3.5 2.4 3.5 5.6"/>';
   const ICON_STUDY = '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11.5V16c0 1.5 3 3 6 3s6-1.5 6-3v-4.5"/>';
   const ICON_SHIELD = '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>';
+  const ICON_SUN = '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>';
+  const ICON_MOON = '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
 
   const debugState = {
     lastApi: null,
@@ -106,13 +108,81 @@
     } catch (err) {}
   }
 
+  const THEME_KEY = 'brsm_theme';
   const THEME_COLORS = {
     light: { header: '#eef0f6', background: '#eef0f6', bottom: '#ffffff' },
     dark: { header: '#070b16', background: '#070b16', bottom: '#121931' }
   };
 
-  function applyTheme(themeName) {
+  function normalizeTheme(value) {
+    return value === 'light' || value === 'dark' ? value : '';
+  }
+
+  function prefersReducedMotion() {
+    try {
+      return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function readLocalTheme() {
+    try {
+      return normalizeTheme(localStorage.getItem(THEME_KEY));
+    } catch (err) {
+      return '';
+    }
+  }
+
+  function writeLocalTheme(value) {
+    try {
+      localStorage.setItem(THEME_KEY, value);
+    } catch (err) {}
+  }
+
+  function cloudStorageAvailable() {
+    if (!tg || !tg.CloudStorage) return false;
+    try {
+      if (tg.isVersionAtLeast && !tg.isVersionAtLeast('6.9')) return false;
+    } catch (err) {
+      return false;
+    }
+    return typeof tg.CloudStorage.getItem === 'function' && typeof tg.CloudStorage.setItem === 'function';
+  }
+
+  function telegramTheme() {
+    if (tg && (tg.colorScheme === 'dark' || tg.colorScheme === 'light')) return tg.colorScheme;
+    try {
+      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    } catch (err) {
+      return 'light';
+    }
+  }
+
+  let currentTheme = normalizeTheme(document.documentElement.dataset.theme) || telegramTheme();
+  let themeLocked = !!readLocalTheme();
+  let userToggledTheme = false;
+  let themeAnimTimer = null;
+
+  function updateThemeButtonLabel() {
+    const button = document.getElementById('themeToggle');
+    if (!button) return;
+    button.setAttribute('aria-label', currentTheme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему');
+  }
+
+  function beginThemeAnimation() {
+    if (prefersReducedMotion()) return;
+    const root = document.documentElement;
+    root.classList.add('theme-animating');
+    clearTimeout(themeAnimTimer);
+    themeAnimTimer = setTimeout(() => root.classList.remove('theme-animating'), 300);
+  }
+
+  function applyTheme(themeName, options) {
     const value = themeName === 'dark' ? 'dark' : 'light';
+    const opts = options || {};
+    if (opts.animate) beginThemeAnimation();
+    currentTheme = value;
     document.documentElement.dataset.theme = value;
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', THEME_COLORS[value].background);
@@ -127,12 +197,82 @@
         if (typeof tg.setBottomBarColor === 'function') tg.setBottomBarColor(THEME_COLORS[value].bottom);
       } catch (err) {}
     }
+    updateThemeButtonLabel();
   }
 
-  const initialTheme = (tg && tg.colorScheme === 'dark') ? 'dark' : ((tg && tg.colorScheme === 'light') ? 'light' : (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
-  applyTheme(initialTheme);
+  function writeCloudTheme(value) {
+    if (!cloudStorageAvailable()) return;
+    try {
+      tg.CloudStorage.setItem(THEME_KEY, value, () => {});
+    } catch (err) {}
+  }
+
+  function toggleTheme(originButton) {
+    const next = currentTheme === 'dark' ? 'light' : 'dark';
+    userToggledTheme = true;
+    themeLocked = true;
+    writeLocalTheme(next);
+    writeCloudTheme(next);
+    const reduced = prefersReducedMotion();
+    if (!reduced && typeof document.startViewTransition === 'function' && originButton) {
+      const rect = originButton.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height / 2;
+      const radius = Math.ceil(Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y)));
+      const root = document.documentElement;
+      try {
+        const transition = document.startViewTransition(() => {
+          applyTheme(next, { animate: true });
+        });
+        if (transition && transition.ready) {
+          transition.ready.then(() => {
+            if (typeof root.animate !== 'function') return;
+            root.animate({
+              clipPath: ['circle(0px at ' + x + 'px ' + y + 'px)', 'circle(' + radius + 'px at ' + x + 'px ' + y + 'px)']
+            }, {
+              duration: 300,
+              easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)',
+              pseudoElement: '::view-transition-new(root)'
+            });
+          }).catch(() => {});
+        }
+        if (transition && transition.finished && typeof transition.finished.catch === 'function') transition.finished.catch(() => {});
+        return;
+      } catch (err) {}
+    }
+    applyTheme(next, { animate: !reduced });
+  }
+
+  function syncThemeFromCloud() {
+    if (!cloudStorageAvailable()) return;
+    try {
+      tg.CloudStorage.getItem(THEME_KEY, (err, value) => {
+        if (userToggledTheme) return;
+        if (err) {
+          const local = readLocalTheme();
+          if (local) writeCloudTheme(local);
+          return;
+        }
+        const stored = normalizeTheme(value);
+        if (stored) {
+          themeLocked = true;
+          writeLocalTheme(stored);
+          if (stored !== currentTheme) applyTheme(stored);
+          return;
+        }
+        const local = readLocalTheme();
+        if (local) writeCloudTheme(local);
+      });
+    } catch (err) {}
+  }
+
+  applyTheme(currentTheme);
+  syncThemeFromCloud();
   if (tg && typeof tg.onEvent === 'function') {
-    tg.onEvent('themeChanged', () => applyTheme(tg.colorScheme));
+    tg.onEvent('themeChanged', () => {
+      if (themeLocked || userToggledTheme) return;
+      applyTheme(telegramTheme());
+    });
   }
 
   const initData = (tg && tg.initData) || '';
@@ -827,7 +967,10 @@
   function renderCabinetView(container, ctx) {
     const alive = { value: true };
     container.innerHTML =
-      '<header class="top"><h1>Личный кабинет</h1><p id="hello">Ваш членский билет и данные профиля</p></header>' +
+      '<header class="top"><div class="top-head"><h1>Личный кабинет</h1>' +
+      '<button type="button" class="btn-icon theme-toggle" id="themeToggle">' +
+      makeSvg(ICON_SUN, 'icon-sun').outerHTML + makeSvg(ICON_MOON, 'icon-moon').outerHTML +
+      '</button></div><p id="hello">Ваш членский билет и данные профиля</p></header>' +
       '<div id="cabinetLoading"><div class="skeleton skel-ticket"></div><div class="skel-list">' +
       '<div class="skel-card"><div class="skeleton skel-date"></div><div class="skel-lines"><div class="skeleton skel-line w60"></div><div class="skeleton skel-line w85"></div></div></div>' +
       '<div class="skel-card"><div class="skeleton skel-date"></div><div class="skel-lines"><div class="skeleton skel-line w60"></div><div class="skeleton skel-line w85"></div></div></div>' +
@@ -852,6 +995,16 @@
       '<div class="cabinet-actions"><a class="btn btn-primary" href="#/register">Редактировать данные</a><button type="button" class="btn btn-secondary" id="logoutBtn">Выйти из аккаунта</button></div>' +
       '</main>';
 
+    const themeToggle = container.querySelector('#themeToggle');
+    if (themeToggle) {
+      themeToggle.setAttribute('aria-label', currentTheme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему');
+      themeToggle.addEventListener('click', () => {
+        try {
+          if (tg && tg.HapticFeedback && typeof tg.HapticFeedback.selectionChanged === 'function') tg.HapticFeedback.selectionChanged();
+        } catch (err) {}
+        toggleTheme(themeToggle);
+      });
+    }
     const menuIcon = container.querySelector('.menu-card.cabinet-menu .ic');
     if (menuIcon) menuIcon.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="5"/><path d="M8.5 13.5L7 22l5-2.5L17 22l-1.5-8.5"/></svg>';
     const hello = container.querySelector('#hello');
