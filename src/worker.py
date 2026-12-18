@@ -716,7 +716,13 @@ def _admin_ids():
 
 
 def _is_admin(tg_id):
-    return int(tg_id) in _admin_ids()
+    uid = int(tg_id)
+    if uid in _admin_ids():
+        return True
+    row = run_sync(
+        _db().prepare("SELECT 1 AS ok FROM admins WHERE tg_id = ? AND role IN ('admin', 'superadmin')").bind(uid).first()
+    )
+    return row is not None
 
 
 def _is_organizer(tg_id):
