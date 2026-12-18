@@ -67,8 +67,7 @@ async function test(name, fn) {
 await test('Регистрация → кабинет, requestWriteAccess и can_notify', async () => {
   const { context, page, requests, pageErrors, initData } = await openContext({ tgId: NEW_USER_TG });
   try {
-    await page.goto(BASE_URL + '/', { waitUntil: 'domcontentloaded' });
-    await page.waitForURL(/#\/register/, { timeout: 8000 });
+    await page.goto(BASE_URL + '/#/register', { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#regForm');
     await page.fill('#full_name', 'Сидоров Алексей Петрович');
     await page.fill('#brsm_ticket', '741258');
@@ -116,17 +115,32 @@ await test('Невалидный initData → 401', async () => {
   assert.equal(expiredResponse.status, 401);
 });
 
+await test('При открытии приложения открывается вкладка «Мероприятия»', async () => {
+  for (const tgId of [STUDENT_TG, NEW_USER_TG]) {
+    const { context, page } = await openContext({ tgId });
+    try {
+      await page.goto(BASE_URL + '/', { waitUntil: 'domcontentloaded' });
+      await page.waitForURL(/#\/events$/, { timeout: 8000 });
+      await page.waitForSelector('.event-card, #eventsEmpty:not(.hidden)');
+      assert.equal(await page.locator('h1').first().textContent(), 'Мероприятия');
+      assert.equal(await page.locator('#tabbar .tabbar-item.active').getAttribute('data-tab'), 'events');
+    } finally {
+      await context.close();
+    }
+  }
+});
+
 await test('Переключение вкладок без перезагрузки и постоянная панель', async () => {
   const { context, page } = await openContext({ tgId: STUDENT_TG });
   try {
     await page.goto(BASE_URL + '/', { waitUntil: 'domcontentloaded' });
-    await page.waitForURL(/#\/cabinet/);
-    await page.waitForSelector('#cabinetContent:not(.hidden)');
+    await page.waitForURL(/#\/events$/);
+    await page.waitForSelector('.event-card');
     await page.evaluate(() => {
       window.__spaMarker = 'keep';
       window.__tabbarRef = document.getElementById('tabbar');
     });
-    for (const [tab, hash] of [['events', '#/events'], ['achievements', '#/achievements'], ['cabinet', '#/cabinet'], ['events', '#/events']]) {
+    for (const [tab, hash] of [['achievements', '#/achievements'], ['cabinet', '#/cabinet'], ['events', '#/events'], ['cabinet', '#/cabinet'], ['events', '#/events']]) {
       await page.locator('#tabbar a[data-tab="' + tab + '"]').click();
       await page.waitForFunction(expected => location.hash === expected, hash);
       await page.waitForTimeout(250);
@@ -282,9 +296,7 @@ await test('Кэш SWR: повторный вход на вкладки не з�
   const { context, page, requests } = await openContext({ tgId: STUDENT_TG });
   try {
     await page.goto(BASE_URL + '/', { waitUntil: 'domcontentloaded' });
-    await page.waitForURL(/#\/cabinet/);
-    await page.waitForSelector('#cabinetContent:not(.hidden)');
-    await page.locator('#tabbar a[data-tab="events"]').click();
+    await page.waitForURL(/#\/events$/);
     await page.waitForSelector('.event-card');
     const meBefore = requests.filter(url => url.endsWith('/api/me')).length;
     const eventsBefore = requests.filter(url => url.includes('/api/events?scope=upcoming')).length;

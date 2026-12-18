@@ -3080,9 +3080,7 @@
       try {
         const data = await apiJson('/api/me');
         cacheSet('/api/me', data);
-        let target = '#/register';
-        if (deepMatch) target = '#/events/' + deepMatch[1];
-        else if (data.profile_exists) target = '#/cabinet';
+        const target = deepMatch ? '#/events/' + deepMatch[1] : '#/events';
         history.replaceState(null, '', location.pathname + location.search + target);
         activeRouteKey = target;
         pendingRestoreY = 0;
@@ -3091,8 +3089,7 @@
         return;
       } catch (err) {
         if (err.status === 401) {
-          let target = '#/register';
-          if (deepMatch) target = '#/events/' + deepMatch[1];
+          const target = deepMatch ? '#/events/' + deepMatch[1] : '#/events';
           history.replaceState(null, '', location.pathname + location.search + target);
           activeRouteKey = target;
           pendingRestoreY = 0;
