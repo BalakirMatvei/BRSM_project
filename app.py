@@ -91,6 +91,16 @@ def theme_init_js():
     return send_from_directory(PUBLIC_DIR, 'theme-init.js')
 
 
+@app.route('/config.js')
+def config_js():
+    return send_from_directory(PUBLIC_DIR, 'config.js')
+
+
+@app.route('/support-faq.js')
+def support_faq_js():
+    return send_from_directory(PUBLIC_DIR, 'support-faq.js')
+
+
 @app.route('/brsm-buttons-demo.html')
 def buttons_demo():
     return send_from_directory(PUBLIC_DIR, 'brsm-buttons-demo.html')

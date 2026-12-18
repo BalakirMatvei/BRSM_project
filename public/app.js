@@ -39,6 +39,7 @@
   const ICON_GROUP = '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.4c2 .7 3.5 2.4 3.5 5.6"/>';
   const ICON_STUDY = '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11.5V16c0 1.5 3 3 6 3s6-1.5 6-3v-4.5"/>';
   const ICON_SHIELD = '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>';
+  const ICON_CHAT = '<path d="M20.5 11.5a8.5 8.5 0 0 1-12.5 7.4L3.5 20l1.2-4.2A8.5 8.5 0 1 1 20.5 11.5z"/><path d="M8.5 11.5h7M8.5 8.5h4.5"/>';
   const ICON_SUN = '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>';
   const ICON_MOON = '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
 
@@ -273,6 +274,193 @@
       if (themeLocked || userToggledTheme) return;
       applyTheme(telegramTheme());
     });
+  }
+
+  const SUPPORT_CONFIG = Object.assign({
+    SUPPORT_USERNAME: 'brsm_grsu',
+    APP_VERSION: '1.0.0',
+    SUPPORT_REPLY_HINT: ''
+  }, window.BRSM_CONFIG || {});
+  const SUPPORT_USERNAME = String(SUPPORT_CONFIG.SUPPORT_USERNAME || 'brsm_grsu').replace(/^@+/, '').replace(/[^A-Za-z0-9_]/g, '') || 'brsm_grsu';
+  const APP_VERSION = String(SUPPORT_CONFIG.APP_VERSION || '1.0.0');
+  const SUPPORT_REPLY_HINT = String(SUPPORT_CONFIG.SUPPORT_REPLY_HINT || '');
+  const SUPPORT_FAQ = Array.isArray(window.BRSM_SUPPORT_FAQ)
+    ? window.BRSM_SUPPORT_FAQ.filter(item => item && typeof item.q === 'string' && typeof item.a === 'string')
+    : [];
+  const SUPPORT_SCREENS = {
+    cabinet: 'Кабинет',
+    events: 'Мероприятия',
+    event: 'Карточка мероприятия',
+    achievements: 'Достижения',
+    register: 'Регистрация',
+    login: 'Вход',
+    qr: 'QR-код',
+    scanner: 'Сканер',
+    admin: 'Админ-панель',
+    app: 'Приложение'
+  };
+  const SUPPORT_TYPES = {
+    bug: { label: 'Ошибка', hint: 'Что произошло, что вы ожидали увидеть и что делали перед этим?' },
+    idea: { label: 'Предложение', hint: 'Что стоит добавить или улучшить и зачем?' },
+    question: { label: 'Вопрос', hint: 'О чём хотите спросить?' }
+  };
+  const SUPPORT_MIN = 10;
+  const SUPPORT_MAX = 1500;
+  const SUPPORT_DRAFT_KEY = 'brsm_support_draft';
+  let supportDraftMemory = null;
+
+  function supportCodeValid(value) {
+    return /^[A-Z0-9_]{1,24}$/.test(String(value || ''));
+  }
+
+  function supportUrl(options) {
+    const opts = options || {};
+    const parts = ['type=' + encodeURIComponent(SUPPORT_TYPES[opts.type] ? opts.type : 'bug')];
+    if (opts.screen && SUPPORT_SCREENS[opts.screen]) parts.push('screen=' + encodeURIComponent(opts.screen));
+    if (opts.code && supportCodeValid(opts.code)) parts.push('code=' + encodeURIComponent(String(opts.code)));
+    return '#/support/new?' + parts.join('&');
+  }
+
+  function supportErrorCode(err) {
+    if (typeof err === 'string') return supportCodeValid(err) ? err : '';
+    const status = err && Number(err.status);
+    if (Number.isInteger(status) && status >= 400 && status <= 599) return 'HTTP_' + status;
+    return 'NO_CONNECTION';
+  }
+
+  function setSupportErrorLink(container, id, screen, err) {
+    const link = container && container.querySelector('#' + id);
+    if (link) link.setAttribute('href', supportUrl({ type: 'bug', screen: screen, code: supportErrorCode(err) }));
+  }
+
+  function loadSupportDraft() {
+    if (supportDraftMemory) return supportDraftMemory;
+    const draft = { text: '', type: 'bug', attachDevice: true, includeProfile: false };
+    let raw = null;
+    try {
+      raw = localStorage.getItem(SUPPORT_DRAFT_KEY);
+    } catch (err) {}
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          if (typeof parsed.text === 'string') draft.text = parsed.text.slice(0, SUPPORT_MAX);
+          if (SUPPORT_TYPES[parsed.type]) draft.type = parsed.type;
+          if (typeof parsed.attachDevice === 'boolean') draft.attachDevice = parsed.attachDevice;
+          if (typeof parsed.includeProfile === 'boolean') draft.includeProfile = parsed.includeProfile;
+        }
+      } catch (err) {}
+    }
+    supportDraftMemory = draft;
+    return draft;
+  }
+
+  function saveSupportDraft(updates) {
+    const draft = loadSupportDraft();
+    Object.assign(draft, updates);
+    try {
+      localStorage.setItem(SUPPORT_DRAFT_KEY, JSON.stringify(draft));
+    } catch (err) {}
+  }
+
+  async function copyToClipboard(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (err) {}
+    }
+    try {
+      const area = document.createElement('textarea');
+      area.value = text;
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      const ok = document.execCommand('copy');
+      area.remove();
+      return ok;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function openTelegramChat(url) {
+    recordDebug(debugState.openLinks, { url });
+    if (tg && typeof tg.openTelegramLink === 'function') {
+      try {
+        tg.openTelegramLink(url);
+        return true;
+      } catch (err) {}
+    }
+    if (tg && typeof tg.openLink === 'function') {
+      try {
+        tg.openLink(url);
+        return true;
+      } catch (err) {}
+    }
+    try {
+      window.open(url, '_blank', 'noopener');
+    } catch (err) {}
+    return true;
+  }
+
+  function collectSupportDevice() {
+    let lang = 'неизвестно';
+    try {
+      lang = String(navigator.language || document.documentElement.lang || 'неизвестно').slice(0, 16);
+    } catch (err) {}
+    let viewport = 'неизвестно';
+    try {
+      viewport = window.innerWidth + '×' + window.innerHeight;
+    } catch (err) {}
+    return {
+      platform: tg && tg.platform ? String(tg.platform).slice(0, 24) : 'неизвестно',
+      tgVersion: tg && tg.version ? String(tg.version).slice(0, 16) : 'неизвестно',
+      lang: lang,
+      viewport: viewport,
+      theme: currentTheme
+    };
+  }
+
+  function cleanProfileValue(value) {
+    return String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, 120);
+  }
+
+  function buildSupportMessage(state) {
+    const type = SUPPORT_TYPES[state.type] ? state.type : 'bug';
+    const lines = [];
+    lines.push('Обращение в поддержку БРСМ');
+    lines.push('Тип: ' + SUPPORT_TYPES[type].label);
+    lines.push('');
+    lines.push('Текст обращения:');
+    lines.push(String(state.text || '').trim());
+    if (state.attachDevice) {
+      const device = collectSupportDevice();
+      lines.push('');
+      lines.push('Сведения об устройстве:');
+      lines.push('Версия приложения: ' + APP_VERSION);
+      lines.push('Платформа: ' + device.platform);
+      lines.push('Версия Telegram: ' + device.tgVersion);
+      lines.push('Язык: ' + device.lang);
+      lines.push('Тема: ' + (device.theme === 'dark' ? 'Тёмная' : 'Светлая'));
+      lines.push('Экран: ' + device.viewport);
+      if (state.context && state.context.screen && SUPPORT_SCREENS[state.context.screen]) {
+        lines.push('Экран приложения: ' + SUPPORT_SCREENS[state.context.screen]);
+      }
+      if (state.context && state.context.code && supportCodeValid(state.context.code)) {
+        lines.push('Код ошибки: ' + state.context.code);
+      }
+    }
+    if (state.includeProfile && state.profile) {
+      lines.push('');
+      lines.push('Данные профиля:');
+      lines.push('ФИО: ' + (cleanProfileValue(state.profile.full_name) || '—'));
+      lines.push('Группа: ' + (cleanProfileValue(state.profile.group_name) || '—'));
+      lines.push('Номер билета: ' + (cleanProfileValue(state.profile.brsm_ticket) || '—'));
+    }
+    return lines.join('\n');
   }
 
   const initData = (tg && tg.initData) || '';
@@ -977,10 +1165,11 @@
       '</div></div>' +
       '<section class="state hidden" id="cabinetGate"><strong>Требуется вход</strong><span>Откройте приложение через Telegram или войдите по логину и паролю.</span><a class="btn btn-primary" href="#/login">Войти</a></section>' +
       '<section class="state hidden" id="cabinetEmpty"><strong>Вы ещё не зарегистрированы</strong><span>Заполните форму регистрации, чтобы получить членский билет.</span><a class="btn btn-primary" href="#/register">Зарегистрироваться</a></section>' +
-      '<section class="state hidden" id="cabinetError"><strong>Не удалось загрузить данные</strong><span>Проверьте соединение и попробуйте ещё раз.</span><button type="button" class="btn btn-secondary" id="cabinetRetry">Повторить</button></section>' +
+      '<section class="state hidden" id="cabinetError"><strong>Не удалось загрузить данные</strong><span>Проверьте соединение и попробуйте ещё раз.</span><div class="state-actions"><button type="button" class="btn btn-secondary" id="cabinetRetry">Повторить</button><a class="btn btn-secondary" id="cabinetSupport" href="' + supportUrl({ type: 'bug', screen: 'cabinet', code: 'NO_CONNECTION' }) + '">Написать в поддержку</a></div></section>' +
       '<main id="cabinetContent" class="hidden">' +
       ticketMarkup('pass') +
       '<a class="menu-card cabinet-menu" href="#/achievements"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="5"/><path d="M8.5 13.5L7 22l5-2.5L17 22l-1.5-8.5"/></svg></span><span class="menu-txt"><strong>Достижения</strong><span>Медали и прогресс активности</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>' +
+      '<a class="menu-card cabinet-menu support-card" id="supportCard" href="#/support"><span class="ic">' + makeSvg(ICON_CHAT).outerHTML + '</span><span class="menu-txt"><strong>Поддержка</strong><span>Ошибки, идеи и вопросы</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>' +
       '<a class="menu-card cabinet-menu admin-card hidden" id="adminCard" href="#/admin"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg></span><span class="menu-txt"><strong>Панель администратора</strong><span>Люди, роли, события и статистика</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>' +
       '<h2 class="section-title">Данные профиля</h2>' +
       '<div class="group">' +
@@ -993,7 +1182,8 @@
       '<div class="cell"><span class="ic">' + makeSvg(ICON_STUDY).outerHTML + '</span><div class="body"><label>Факультет</label><div class="value" id="vFaculty"></div></div></div>' +
       '</div>' +
       '<div class="cabinet-actions"><a class="btn btn-primary" href="#/register">Редактировать данные</a><button type="button" class="btn btn-secondary" id="logoutBtn">Выйти из аккаунта</button></div>' +
-      '</main>';
+      '</main>' +
+      '<a class="support-help-link" href="#/support">Нужна помощь?</a>';
 
     const themeToggle = container.querySelector('#themeToggle');
     if (themeToggle) {
@@ -1214,6 +1404,7 @@
           if (token && !initData) setToken('');
           show('cabinetGate');
         } else if (!cached) {
+          setSupportErrorLink(container, 'cabinetSupport', 'cabinet', err);
           show('cabinetError');
         } else {
           showToast('Не удалось обновить данные', true);
@@ -1259,7 +1450,7 @@
       '<section class="overall" id="overall" hidden aria-label="Общий прогресс"><div class="overall-head"><span>Общий прогресс</span><b id="overallText">0 из 0</b></div><div class="bar"><i id="overallBar"></i></div></section>' +
       '<div id="achLoading" class="skel-list">' + skeletonCards(4) + '</div>' +
       '<section class="state hidden" id="achGate"><strong>Требуется вход</strong><span>Войдите в аккаунт, чтобы увидеть достижения.</span><a class="btn btn-primary" href="#/login">Войти</a></section>' +
-      '<section class="state hidden" id="achError"><strong>Не удалось загрузить достижения</strong><span>Проверьте соединение и попробуйте ещё раз.</span><button type="button" class="btn btn-secondary" id="achRetry">Повторить</button></section>' +
+      '<section class="state hidden" id="achError"><strong>Не удалось загрузить достижения</strong><span>Проверьте соединение и попробуйте ещё раз.</span><div class="state-actions"><button type="button" class="btn btn-secondary" id="achRetry">Повторить</button><a class="btn btn-secondary" id="achSupport" href="' + supportUrl({ type: 'bug', screen: 'achievements', code: 'NO_CONNECTION' }) + '">Написать в поддержку</a></div></section>' +
       '<section class="state hidden" id="achEmpty"><strong>Пока нет полученных медалей</strong><span>Посетите первое мероприятие, чтобы открыть «Первый шаг».</span></section>' +
       '<section class="next" id="next" hidden></section>' +
       '<section class="grid" id="grid" hidden aria-label="Медали"></section>';
@@ -1565,6 +1756,7 @@
           if (token && !initData) setToken('');
           showOnly('achGate');
         } else if (!cached) {
+          setSupportErrorLink(container, 'achSupport', 'achievements', err);
           showOnly('achError');
         } else {
           showToast('Не удалось обновить достижения', true);
@@ -2545,7 +2737,7 @@
       '<button type="button" role="tab" data-scope="past" aria-selected="false" aria-pressed="false">Прошедшие</button>' +
       '</div>' +
       '<section class="state hidden" id="eventsGate"><strong>Требуется вход</strong><span>Откройте приложение через Telegram или войдите по логину и паролю.</span><a class="btn btn-primary" href="#/login">Войти</a></section>' +
-      '<section class="state hidden" id="eventsError"><strong>Не удалось загрузить мероприятия</strong><span id="eventsErrorText">Проверьте соединение и попробуйте ещё раз.</span><button type="button" class="btn btn-secondary" id="eventsRetry">Повторить</button></section>' +
+      '<section class="state hidden" id="eventsError"><strong>Не удалось загрузить мероприятия</strong><span id="eventsErrorText">Проверьте соединение и попробуйте ещё раз.</span><div class="state-actions"><button type="button" class="btn btn-secondary" id="eventsRetry">Повторить</button><a class="btn btn-secondary" id="eventsSupport" href="' + supportUrl({ type: 'bug', screen: 'events', code: 'NO_CONNECTION' }) + '">Написать в поддержку</a></div></section>' +
       '<div class="events-list" id="eventsList" aria-live="polite"></div>' +
       '<section class="state hidden" id="eventsEmpty"><strong id="eventsEmptyTitle">Ничего не запланировано</strong><span id="eventsEmptyText">Пока нет запланированных мероприятий. Загляните позже</span></section>';
 
@@ -2832,6 +3024,7 @@
           list.classList.add('hidden');
           empty.classList.add('hidden');
           errorText.textContent = err.message || 'Проверьте соединение и попробуйте ещё раз.';
+          setSupportErrorLink(container, 'eventsSupport', 'events', err);
           errorState.classList.remove('hidden');
         } else {
           showToast('Не удалось обновить мероприятия', true);
@@ -2899,7 +3092,7 @@
       '<header class="top"><h1>Мероприятие</h1><p>Подробности и запись</p></header>' +
       '<div id="detailLoading" class="skel-list"><div class="skel-card"><div class="skeleton skel-date"></div><div class="skel-lines"><div class="skeleton skel-line w60"></div><div class="skeleton skel-line w85"></div><div class="skeleton skel-line w40"></div></div></div></div>' +
       '<section class="state hidden" id="detailGate"><strong>Требуется вход</strong><span>Откройте приложение через Telegram или войдите по логину и паролю.</span><a class="btn btn-primary" href="#/login">Войти</a></section>' +
-      '<section class="state hidden" id="detailError"><strong>Не удалось загрузить мероприятие</strong><span id="detailErrorText">Проверьте соединение и попробуйте ещё раз.</span><button type="button" class="btn btn-secondary" id="detailRetry">Повторить</button></section>' +
+      '<section class="state hidden" id="detailError"><strong>Не удалось загрузить мероприятие</strong><span id="detailErrorText">Проверьте соединение и попробуйте ещё раз.</span><div class="state-actions"><button type="button" class="btn btn-secondary" id="detailRetry">Повторить</button><a class="btn btn-secondary" id="detailSupport" href="' + supportUrl({ type: 'bug', screen: 'event', code: 'NO_CONNECTION' }) + '">Написать в поддержку</a></div></section>' +
       '<article class="event-detail hidden" id="detailCard"></article>';
 
     const loading = container.querySelector('#detailLoading');
@@ -3099,6 +3292,7 @@
           detailCard.classList.add('hidden');
           gate.classList.add('hidden');
           errorText.textContent = err.status === 404 ? 'Мероприятие не найдено' : (err.message || 'Проверьте соединение и попробуйте ещё раз.');
+          setSupportErrorLink(container, 'detailSupport', 'event', err);
           errorState.classList.remove('hidden');
         } else {
           showToast('Не удалось обновить мероприятие', true);
@@ -3184,6 +3378,350 @@
       const codes = Array.isArray(data.new_achievements) ? data.new_achievements : [];
       if (codes.length) showMedalModal(codes);
     } catch (err) {}
+  }
+
+  function renderSupportHomeView(container, ctx) {
+    container.innerHTML =
+      '<header class="top"><h1>Поддержка</h1><p>Ошибки, идеи и вопросы — напишите нам в Telegram</p></header>' +
+      '<a class="menu-card primary support-contact" href="#/support/new">' +
+      '<span class="ic">' + makeSvg(ICON_CHAT).outerHTML + '</span>' +
+      '<span class="menu-txt"><strong>Написать в Telegram</strong><span>@' + SUPPORT_USERNAME + '</span></span>' +
+      '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>' +
+      '<div class="support-actions">' +
+      '<button type="button" class="btn btn-secondary btn-block" id="supportOpenChat">' + makeSvg(ICON_CHAT).outerHTML + 'Открыть чат</button>' +
+      '<button type="button" class="btn btn-secondary btn-block" id="supportCopyUser">' + makeSvg(ICON_COPY).outerHTML + 'Скопировать @' + SUPPORT_USERNAME + '</button>' +
+      '</div>' +
+      '<p class="support-reply-hint" id="supportReplyHint" hidden></p>' +
+      (SUPPORT_FAQ.length ? '<h2 class="section-title">Частые вопросы</h2><div class="faq" id="supportFaq"></div>' : '') +
+      '<footer class="support-version"><span>Версия ' + APP_VERSION + '</span><span>Версия поможет быстрее найти причину</span></footer>';
+
+    const hintEl = container.querySelector('#supportReplyHint');
+    if (hintEl && SUPPORT_REPLY_HINT.trim()) {
+      hintEl.textContent = SUPPORT_REPLY_HINT.trim();
+      hintEl.hidden = false;
+    }
+
+    const copyUserBtn = container.querySelector('#supportCopyUser');
+    copyUserBtn.addEventListener('click', async () => {
+      const ok = await copyToClipboard('@' + SUPPORT_USERNAME);
+      if (ok) {
+        haptic('success');
+        showToast('Скопировано');
+      } else {
+        haptic('error');
+        showToast('Не удалось скопировать', true);
+      }
+    });
+
+    const openChatBtn = container.querySelector('#supportOpenChat');
+    openChatBtn.addEventListener('click', () => {
+      openTelegramChat('https://t.me/' + SUPPORT_USERNAME);
+    });
+
+    const faqRoot = container.querySelector('#supportFaq');
+    if (faqRoot) {
+      SUPPORT_FAQ.forEach((item, index) => {
+        const wrap = el('div', 'faq-item');
+        const btn = el('button', 'faq-q');
+        btn.type = 'button';
+        btn.id = 'faqBtn' + index;
+        btn.setAttribute('aria-expanded', 'false');
+        btn.appendChild(el('span', '', item.q));
+        btn.appendChild(makeSvg('<path d="M6 9l6 6 6-6"/>'));
+        const panel = el('div', 'faq-a-wrap');
+        panel.id = 'faqPanel' + index;
+        panel.setAttribute('aria-hidden', 'true');
+        btn.setAttribute('aria-controls', panel.id);
+        const inner = el('div', 'faq-a-inner');
+        inner.appendChild(el('p', 'faq-a', item.a));
+        panel.appendChild(inner);
+        btn.addEventListener('click', () => {
+          const wasOpen = wrap.classList.contains('open');
+          faqRoot.querySelectorAll('.faq-item.open').forEach(other => {
+            other.classList.remove('open');
+            const otherBtn = other.querySelector('.faq-q');
+            const otherPanel = other.querySelector('.faq-a-wrap');
+            if (otherBtn) otherBtn.setAttribute('aria-expanded', 'false');
+            if (otherPanel) otherPanel.setAttribute('aria-hidden', 'true');
+          });
+          if (!wasOpen) {
+            wrap.classList.add('open');
+            btn.setAttribute('aria-expanded', 'true');
+            panel.setAttribute('aria-hidden', 'false');
+          }
+        });
+        wrap.appendChild(btn);
+        wrap.appendChild(panel);
+        faqRoot.appendChild(wrap);
+      });
+    }
+
+    ctx.restoreScroll();
+    return () => {};
+  }
+
+  function showSupportSent(container) {
+    container.innerHTML =
+      '<header class="top"><h1>Обращение готово</h1></header>' +
+      '<section class="state support-sent">' +
+      '<span class="support-sent-ic" aria-hidden="true">' + makeSvg(ICON_CHECK).outerHTML + '</span>' +
+      '<strong>Чат открыт. Нажмите «Отправить» в Telegram</strong>' +
+      '<a class="btn btn-primary" href="#/support">Вернуться</a>' +
+      '</section>';
+    try {
+      window.scrollTo(0, 0);
+    } catch (err) {}
+  }
+
+  function renderSupportFormView(container, params, ctx) {
+    const alive = { value: true };
+    const draft = loadSupportDraft();
+    const query = (params && params.query) || {};
+    if (SUPPORT_TYPES[query.type]) {
+      draft.type = query.type;
+      saveSupportDraft({ type: draft.type });
+    }
+    const state = {
+      text: draft.text,
+      type: SUPPORT_TYPES[draft.type] ? draft.type : 'bug',
+      attachDevice: draft.attachDevice !== false,
+      includeProfile: draft.includeProfile === true,
+      profile: null,
+      context: {
+        screen: SUPPORT_SCREENS[query.screen] ? query.screen : '',
+        code: supportCodeValid(query.code) ? String(query.code) : ''
+      }
+    };
+    const typeKeys = Object.keys(SUPPORT_TYPES);
+    const typeButtons = typeKeys.map(key => {
+      const active = key === state.type;
+      return '<button type="button" data-type="' + key + '" aria-pressed="' + (active ? 'true' : 'false') + '"' + (active ? ' class="active"' : '') + '>' + SUPPORT_TYPES[key].label + '</button>';
+    }).join('');
+    container.innerHTML =
+      '<a class="btn btn-ghost back" href="#/support" aria-label="Назад">' + makeSvg(ICON_BACK).outerHTML + 'Назад</a>' +
+      '<header class="top"><h1>Обращение в поддержку</h1><p>Опишите ситуацию — откроем чат с поддержкой</p></header>' +
+      '<form id="supportForm" novalidate>' +
+      '<div class="segmented support-type" id="supportType" role="group" aria-label="Тип обращения">' +
+      '<span class="segmented-thumb" aria-hidden="true"></span>' + typeButtons +
+      '</div>' +
+      '<div class="group support-field" id="supportTextField">' +
+      '<label for="supportText">Сообщение</label>' +
+      '<textarea id="supportText" name="text" rows="5" maxlength="' + SUPPORT_MAX + '" placeholder="' + SUPPORT_TYPES[state.type].hint + '" aria-describedby="supportTextError supportCount"></textarea>' +
+      '<div class="support-field-foot"><div class="error" id="supportTextError"></div><output class="support-count" id="supportCount" for="supportText">0 из ' + SUPPORT_MAX + '</output></div>' +
+      '</div>' +
+      '<div class="group support-switches">' +
+      '<label class="switch-row" id="supportAttachRow" for="supportAttach"><span class="switch-txt"><strong>Приложить сведения об устройстве</strong><span>Версия приложения, платформа, версия Telegram, язык, тема, размер экрана, экран и код ошибки, если они есть. Без имени, телефона и токенов</span></span><input type="checkbox" id="supportAttach"' + (state.attachDevice ? ' checked' : '') + '><span class="switch-ui" aria-hidden="true"></span></label>' +
+      '<label class="switch-row" id="supportProfileRow" for="supportProfile"><span class="switch-txt"><strong>Указать мои данные</strong><span id="supportProfileHint">ФИО, группа и номер билета — чтобы поддержке было проще вас найти</span></span><input type="checkbox" id="supportProfile"' + (state.includeProfile ? ' checked' : '') + '><span class="switch-ui" aria-hidden="true"></span></label>' +
+      '</div>' +
+      '<div class="support-preview" id="supportPreviewBlock">' +
+      '<button type="button" class="support-preview-toggle" id="supportPreviewToggle" aria-expanded="false" aria-controls="supportPreviewBody"><span>Так будет выглядеть сообщение</span>' + makeSvg('<path d="M6 9l6 6 6-6"/>').outerHTML + '</button>' +
+      '<div class="support-preview-body" id="supportPreviewBody"><div class="support-preview-inner"><pre id="supportPreview"></pre></div></div>' +
+      '</div>' +
+      '<div class="support-submit">' +
+      '<button type="submit" class="btn btn-primary btn-block" id="supportSend">Открыть чат и отправить</button>' +
+      '<p class="support-hint">Если текст не подставился, нажмите «Скопировать» и вставьте его в чат</p>' +
+      '<button type="button" class="btn btn-secondary btn-block" id="supportCopyText">' + makeSvg(ICON_COPY).outerHTML + 'Скопировать текст</button>' +
+      '</div>' +
+      '</form>';
+
+    const form = container.querySelector('#supportForm');
+    const typeEl = container.querySelector('#supportType');
+    const textField = container.querySelector('#supportTextField');
+    const textarea = container.querySelector('#supportText');
+    const errorEl = container.querySelector('#supportTextError');
+    const countEl = container.querySelector('#supportCount');
+    const attachInput = container.querySelector('#supportAttach');
+    const profileInput = container.querySelector('#supportProfile');
+    const profileRow = container.querySelector('#supportProfileRow');
+    const profileHint = container.querySelector('#supportProfileHint');
+    const previewBlock = container.querySelector('#supportPreviewBlock');
+    const previewToggle = container.querySelector('#supportPreviewToggle');
+    const previewEl = container.querySelector('#supportPreview');
+
+    function autosize() {
+      textarea.style.height = 'auto';
+      textarea.style.height = textarea.scrollHeight + 'px';
+    }
+
+    function updateCount() {
+      countEl.textContent = textarea.value.length + ' из ' + SUPPORT_MAX;
+    }
+
+    function updatePreview() {
+      previewEl.textContent = buildSupportMessage(state);
+    }
+
+    function setTextError(message) {
+      if (message) {
+        textField.classList.add('invalid');
+        errorEl.textContent = message;
+        textarea.setAttribute('aria-invalid', 'true');
+      } else {
+        textField.classList.remove('invalid');
+        errorEl.textContent = '';
+        textarea.removeAttribute('aria-invalid');
+      }
+    }
+
+    function validateText() {
+      const trimmed = textarea.value.trim();
+      if (!trimmed.length) return 'Введите текст обращения';
+      if (trimmed.length < SUPPORT_MIN) return 'Опишите подробнее: минимум ' + SUPPORT_MIN + ' символов';
+      if (textarea.value.length > SUPPORT_MAX) return 'Не более ' + SUPPORT_MAX + ' символов';
+      return '';
+    }
+
+    function setType(next) {
+      if (!SUPPORT_TYPES[next]) return;
+      state.type = next;
+      typeEl.style.setProperty('--seg-count', String(typeKeys.length));
+      typeEl.style.setProperty('--seg-index', String(Math.max(0, typeKeys.indexOf(next))));
+      typeEl.querySelectorAll('button[data-type]').forEach(btn => {
+        const active = btn.dataset.type === next;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      });
+      textarea.placeholder = SUPPORT_TYPES[next].hint;
+      saveSupportDraft({ type: next });
+      updatePreview();
+    }
+
+    function applyProfile(data) {
+      const p = data && data.profile_exists ? {
+        full_name: cleanProfileValue(data.full_name),
+        group_name: cleanProfileValue(data.group_name),
+        brsm_ticket: cleanProfileValue(data.brsm_ticket)
+      } : null;
+      state.profile = p;
+      if (!p) {
+        state.includeProfile = false;
+        profileInput.checked = false;
+        profileInput.disabled = true;
+        profileRow.classList.add('disabled');
+        profileHint.textContent = 'Доступно после заполнения профиля';
+        saveSupportDraft({ includeProfile: false });
+      } else {
+        profileInput.disabled = false;
+        profileRow.classList.remove('disabled');
+        profileHint.textContent = 'ФИО, группа и номер билета — чтобы поддержке было проще вас найти';
+        profileInput.checked = state.includeProfile;
+      }
+      if (alive.value) updatePreview();
+    }
+
+    typeEl.addEventListener('click', e => {
+      const btn = e.target.closest('button[data-type]');
+      if (btn) setType(btn.dataset.type);
+    });
+
+    textarea.addEventListener('input', () => {
+      if (textarea.value.length > SUPPORT_MAX) textarea.value = textarea.value.slice(0, SUPPORT_MAX);
+      state.text = textarea.value;
+      saveSupportDraft({ text: state.text });
+      updateCount();
+      autosize();
+      if (textField.classList.contains('invalid')) setTextError(validateText());
+      updatePreview();
+    });
+
+    textarea.addEventListener('blur', () => {
+      if (textarea.value.trim().length) setTextError(validateText());
+    });
+
+    attachInput.addEventListener('change', () => {
+      state.attachDevice = attachInput.checked;
+      saveSupportDraft({ attachDevice: state.attachDevice });
+      updatePreview();
+    });
+
+    profileInput.addEventListener('change', () => {
+      if (profileInput.disabled) {
+        profileInput.checked = false;
+        return;
+      }
+      state.includeProfile = profileInput.checked;
+      saveSupportDraft({ includeProfile: state.includeProfile });
+      updatePreview();
+    });
+
+    previewToggle.addEventListener('click', () => {
+      const open = previewBlock.classList.toggle('open');
+      previewToggle.setAttribute('aria-expanded', String(open));
+    });
+
+    container.querySelector('#supportCopyText').addEventListener('click', async () => {
+      const message = buildSupportMessage(Object.assign({}, state, { text: textarea.value }));
+      const ok = await copyToClipboard(message);
+      if (ok) {
+        haptic('success');
+        showToast('Скопировано');
+      } else {
+        haptic('error');
+        showToast('Не удалось скопировать', true);
+      }
+    });
+
+    form.addEventListener('submit', e => {
+      e.preventDefault();
+      const messageError = validateText();
+      if (messageError) {
+        setTextError(messageError);
+        haptic('error');
+        try {
+          textField.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
+        } catch (err) {}
+        textarea.focus();
+        return;
+      }
+      state.text = textarea.value;
+      saveSupportDraft({ text: state.text });
+      const message = buildSupportMessage(state);
+      haptic('success');
+      openTelegramChat('https://t.me/' + SUPPORT_USERNAME + '?text=' + encodeURIComponent(message));
+      alive.value = false;
+      showSupportSent(container);
+    });
+
+    textarea.value = state.text.slice(0, SUPPORT_MAX);
+    state.text = textarea.value;
+    typeEl.style.setProperty('--seg-count', String(typeKeys.length));
+    typeEl.style.setProperty('--seg-index', String(Math.max(0, typeKeys.indexOf(state.type))));
+    updateCount();
+    updatePreview();
+
+    if (authHeader) {
+      const cached = cacheGet('/api/me');
+      if (cached && cached.data) {
+        applyProfile(cached.data);
+      } else {
+        apiJson('/api/me').then(data => {
+          cacheSet('/api/me', data);
+          if (alive.value) applyProfile(data);
+        }).catch(() => {
+          if (alive.value) applyProfile(null);
+        });
+      }
+    } else {
+      applyProfile(null);
+    }
+
+    requestAnimationFrame(() => {
+      if (alive.value) autosize();
+    });
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => {
+        if (alive.value) autosize();
+      });
+    }
+    ctx.restoreScroll();
+    return () => {
+      alive.value = false;
+    };
+  }
+
+  function renderSupportView(container, params, ctx) {
+    if (params && params.sub === 'new') return renderSupportFormView(container, params, ctx);
+    return renderSupportHomeView(container, ctx);
   }
 
   function renderQrView(container, ctx) {
@@ -3308,7 +3846,7 @@
       '<header class="top"><h1>Сканер</h1><p>Отметка посещения по QR-билету или номеру билета</p></header>' +
       '<div class="field scanner-select hidden" id="scannerSelectWrap"><span>Мероприятие</span><select id="scannerEvent"></select></div>' +
       '<section class="state hidden" id="scannerEmpty"><strong>Сейчас нет мероприятий для отметки</strong><span>Отметка доступна за 2 часа до начала и 2 часа после окончания события.</span></section>' +
-      '<section class="state hidden" id="scannerError"><strong>Не удалось загрузить мероприятия</strong><span>Проверьте соединение и попробуйте ещё раз.</span><button type="button" class="btn btn-secondary" id="scannerRetry">Повторить</button></section>' +
+      '<section class="state hidden" id="scannerError"><strong>Не удалось загрузить мероприятия</strong><span>Проверьте соединение и попробуйте ещё раз.</span><div class="state-actions"><button type="button" class="btn btn-secondary" id="scannerRetry">Повторить</button><a class="btn btn-secondary" id="scannerSupport" href="' + supportUrl({ type: 'bug', screen: 'scanner', code: 'NO_CONNECTION' }) + '">Написать в поддержку</a></div></section>' +
       '<div id="scannerWork" class="hidden">' +
       '<div class="scanner-counter" id="scannerCounter"></div>' +
       '<div class="sheet-actions">' +
@@ -3494,6 +4032,9 @@
         card.appendChild(el('p', '', 'Проверьте интернет и повторите — отметка не создастся дважды'));
         const actions = el('div', 'sheet-actions');
         actions.appendChild(retryBtn);
+        const supportBtn = el('a', 'btn btn-secondary btn-block', 'Написать в поддержку');
+        supportBtn.href = supportUrl({ type: 'bug', screen: 'scanner', code: 'NO_CONNECTION' });
+        actions.appendChild(supportBtn);
         const nextBtn = el('button', 'btn btn-secondary btn-block', 'Сканировать следующего');
         nextBtn.type = 'button';
         nextBtn.addEventListener('click', () => { clearResult(); if (canScan) startScan(); });
@@ -3621,6 +4162,7 @@
         loadAttendance();
       } catch (err) {
         if (!alive.value) return;
+        setSupportErrorLink(container, 'scannerSupport', 'scanner', err);
         errorEl.classList.remove('hidden');
       }
     }
@@ -3677,7 +4219,7 @@
         '<header class="top"><h1>' + title + '</h1><p>' + subtitle + '</p></header>' + contentHtml;
     }
     function showError(err) {
-      container.innerHTML = backLink(base) + '<section class="state"><strong>Не удалось загрузить данные</strong><span>' + (err && err.status === 403 ? 'Недостаточно прав' : 'Проверьте соединение и попробуйте ещё раз.') + '</span><button type="button" class="btn btn-secondary" id="adminRetry">Повторить</button></section>';
+      container.innerHTML = backLink(base) + '<section class="state"><strong>Не удалось загрузить данные</strong><span>' + (err && err.status === 403 ? 'Недостаточно прав' : 'Проверьте соединение и попробуйте ещё раз.') + '</span><div class="state-actions"><button type="button" class="btn btn-secondary" id="adminRetry">Повторить</button><a class="btn btn-secondary" id="adminSupport" href="' + supportUrl({ type: 'bug', screen: 'admin', code: supportErrorCode(err) }) + '">Написать в поддержку</a></div></section>';
       const retry = container.querySelector('#adminRetry');
       if (retry) retry.addEventListener('click', () => renderAdminView(container, params, ctx));
     }
@@ -4071,12 +4613,24 @@
 
   function currentRoute() {
     const hash = location.hash || '';
-    const match = hash.match(/^#\/(cabinet|events|achievements|register|login|qr|scanner|admin)(?:\/([^?]*))?\/?$/);
+    const match = hash.match(/^#\/(cabinet|events|achievements|register|login|qr|scanner|admin|support)(?:\/([^?]*))?(?:\?([^#]*))?$/);
     if (!match) return { name: 'events', params: {}, raw: '#/events' };
     const rest = (match[2] || '').replace(/\/$/, '');
     const params = {};
     if (match[1] === 'events' && /^\d+$/.test(rest)) params.id = Number(rest);
     if (match[1] === 'admin') params.segments = rest ? rest.split('/').filter(Boolean) : [];
+    if (match[1] === 'support') {
+      params.sub = rest === 'new' ? 'new' : '';
+      const query = {};
+      if (match[3]) {
+        try {
+          new URLSearchParams(match[3]).forEach((value, key) => {
+            if (query[key] === undefined) query[key] = value;
+          });
+        } catch (err) {}
+      }
+      params.query = query;
+    }
     return { name: match[1], params, raw: hash };
   }
 
@@ -4101,7 +4655,7 @@
   let backBound = false;
   let lastBackVisible = null;
   function updateBackButton(route) {
-    const visible = (route.name === 'events' && !!route.params.id) || route.name === 'qr' || route.name === 'admin';
+    const visible = (route.name === 'events' && !!route.params.id) || route.name === 'qr' || route.name === 'admin' || route.name === 'support';
     recordDebug(debugState.backButton, { action: visible ? 'show' : 'hide' });
     if (!tg || !tg.BackButton) return;
     try {
@@ -4132,7 +4686,7 @@
         requestAnimationFrame(() => window.scrollTo(0, y));
       }
     };
-    appEl.className = 'app' + ((route.name === 'register' || route.name === 'login') ? ' app-auth' : '') + (route.name === 'register' ? ' app-register' : '');
+    appEl.className = 'app' + ((route.name === 'register' || route.name === 'login' || route.name === 'support') ? ' app-auth' : '') + (route.name === 'register' ? ' app-register' : '');
     appEl.innerHTML = '';
     const viewEl = el('div', 'view');
     appEl.appendChild(viewEl);
@@ -4145,11 +4699,12 @@
       else if (route.name === 'qr') currentCleanup = renderQrView(viewEl, ctx);
       else if (route.name === 'scanner') currentCleanup = renderScannerView(viewEl, ctx);
       else if (route.name === 'admin') currentCleanup = renderAdminView(viewEl, route.params, ctx);
+      else if (route.name === 'support') currentCleanup = renderSupportView(viewEl, route.params, ctx);
       else {
         viewEl.innerHTML = '<section class="state"><strong>Страница не найдена</strong><span>Проверьте адрес и попробуйте ещё раз.</span><a class="btn btn-primary" href="#/events">К мероприятиям</a></section>';
       }
     } catch (err) {
-      viewEl.innerHTML = '<section class="state"><strong>Произошла ошибка</strong><span>Попробуйте обновить страницу.</span><button type="button" class="btn btn-secondary" id="fatalRetry">Повторить</button></section>';
+      viewEl.innerHTML = '<section class="state"><strong>Произошла ошибка</strong><span>Попробуйте обновить страницу.</span><div class="state-actions"><button type="button" class="btn btn-secondary" id="fatalRetry">Повторить</button><a class="btn btn-secondary" href="' + supportUrl({ type: 'bug', screen: SUPPORT_SCREENS[route.name] ? route.name : 'app', code: 'RENDER_ERROR' }) + '">Написать в поддержку</a></div></section>';
       const retry = viewEl.querySelector('#fatalRetry');
       if (retry) retry.addEventListener('click', () => renderFromHash());
     }
