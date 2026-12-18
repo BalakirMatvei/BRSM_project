@@ -355,7 +355,7 @@ class EventsApiTest(unittest.TestCase):
             sent.append((chat_id, text))
             return 200, {'ok': True}
 
-        async def fake_sleep(seconds):
+        def fake_sleep(seconds):
             return None
 
         worker._send_telegram_message = fake_send
@@ -420,7 +420,7 @@ class EventsApiTest(unittest.TestCase):
         original_sleep = worker._async_sleep
         calls = []
 
-        async def fake_sleep(seconds):
+        def fake_sleep(seconds):
             return None
 
         def fake_send(token, chat_id, text, base_url=None):

@@ -146,6 +146,13 @@
   let token = getStoredToken();
   let authHeader = token ? 'Bearer ' + token : (initData ? 'tma ' + initData : '');
 
+  function authHeaders() {
+    if (!authHeader) return {};
+    if (authHeader.startsWith('Bearer ')) return { Authorization: authHeader };
+    if (authHeader.startsWith('tma ')) return { 'X-Init-Data': authHeader.slice(4) };
+    return { 'X-Init-Data': authHeader };
+  }
+
   function setToken(next) {
     token = next || '';
     try {
@@ -167,12 +174,20 @@
     const opts = options || {};
     const method = (opts.method || 'GET').toUpperCase();
     const send = () => fetch(path, Object.assign({}, opts, {
-      headers: Object.assign({}, opts.headers || {}, authHeader ? { Authorization: authHeader } : {})
+      headers: Object.assign({}, opts.headers || {}, authHeaders())
     }));
     let response = await send();
     if (response.status === 401 && token && initData) {
       resetTokenToInitData();
       response = await send();
+    }
+    if (response.status === 401) {
+      try {
+        const data = await response.clone().json();
+        if (data && data.code === 'init_data_expired') {
+          showToast(data.error || 'Сессия Telegram истекла. Откройте приложение заново через бота', true);
+        }
+      } catch (err) {}
     }
     if (debugEnabled) {
       const entry = { method, path, status: response.status };
@@ -1043,7 +1058,7 @@
     const alive = { value: true };
     container.innerHTML =
       '<header class="top"><h1>Достижения</h1><p>Медали за активность и посещение мероприятий</p></header>' +
-      '<section class="overall" id="overall" hidden aria-label="Общий прогресс"><div class="overall-head"><span>Общий прогресс</span><b id="overallText">0 из 0</b></div><div class="bar"><i id="overallBar" style="width:0%"></i></div></section>' +
+      '<section class="overall" id="overall" hidden aria-label="Общий прогресс"><div class="overall-head"><span>Общий прогресс</span><b id="overallText">0 из 0</b></div><div class="bar"><i id="overallBar"></i></div></section>' +
       '<div id="achLoading" class="skel-list">' + skeletonCards(4) + '</div>' +
       '<section class="state hidden" id="achGate"><strong>Требуется вход</strong><span>Войдите в аккаунт, чтобы увидеть достижения.</span><a class="btn btn-primary" href="#/login">Войти</a></section>' +
       '<section class="state hidden" id="achError"><strong>Не удалось загрузить достижения</strong><span>Проверьте соединение и попробуйте ещё раз.</span><button type="button" class="btn btn-secondary" id="achRetry">Повторить</button></section>' +
@@ -1118,7 +1133,9 @@
         nextEl.innerHTML = '<div class="mini">' + medalSVG(upcoming.a) + '</div>' +
           '<div class="txt"><b>Ближайшая: «' + upcoming.a.title + '»</b>' +
           '<span>Осталось ' + left + ' ' + word(left, unit) + '</span>' +
-          '<div class="bar"><i style="width:' + upcoming.p.pct + '%"></i></div></div>';
+          '<div class="bar"><i></i></div></div>';
+        const nextBar = nextEl.querySelector('.bar i');
+        if (nextBar) nextBar.style.width = upcoming.p.pct + '%';
       } else {
         nextEl.hidden = true;
         nextEl.innerHTML = '';
@@ -1414,7 +1431,7 @@
       '<div class="cell" data-field="password"><span class="ic">' + icon(ICON_LOCK) + '</span><div class="body"><label for="password">Пароль</label><input id="password" name="password" type="password" autocomplete="new-password" placeholder="Минимум 8 символов"><div class="error"></div></div></div>' +
       '</div>' +
       '<h2 class="section-title">Учёба</h2><div class="group">' +
-      '<div class="cell" data-field="course"><span class="ic">' + icon(ICON_CALENDAR) + '</span><div class="body"><label>Курс</label><div class="course segmented" id="course" role="group" aria-label="Курс" style="--seg-count:4"><span class="thumb"></span>' +
+      '<div class="cell" data-field="course"><span class="ic">' + icon(ICON_CALENDAR) + '</span><div class="body"><label>Курс</label><div class="course segmented" id="course" role="group" aria-label="Курс"><span class="thumb"></span>' +
       '<button type="button" data-v="1" aria-pressed="false">1</button><button type="button" data-v="2" aria-pressed="false">2</button><button type="button" data-v="3" aria-pressed="false">3</button><button type="button" data-v="4" aria-pressed="false">4</button></div><div class="error"></div></div></div>' +
       '<div class="cell" data-field="faculty"><span class="ic">' + icon(ICON_STUDY) + '</span><div class="body"><label for="faculty">Факультет</label><select id="faculty" name="faculty" class="is-empty"><option value="" disabled selected hidden>Выберите факультет</option>' + options + '</select><div class="error"></div></div></div>' +
       '<div class="cell" data-field="group_name"><span class="ic">' + icon(ICON_GROUP) + '</span><div class="body"><label for="group_name">Группа</label><input id="group_name" name="group_name" autocomplete="off" placeholder="СДП-ИИ-261"><div class="error"></div></div></div>' +
@@ -2319,7 +2336,7 @@
 
     container.innerHTML =
       '<header class="top"><h1>Мероприятия</h1><p>Предстоящие мероприятия и конкурсы БРСМ</p></header>' +
-      '<div class="segmented events-filter" id="filter" role="tablist" aria-label="Фильтр мероприятий" style="--seg-count:3; --seg-index:0">' +
+      '<div class="segmented events-filter" id="filter" role="tablist" aria-label="Фильтр мероприятий">' +
       '<span class="segmented-thumb" aria-hidden="true"></span>' +
       '<button type="button" role="tab" data-scope="upcoming" aria-selected="true" aria-pressed="true" class="active">Ближайшие</button>' +
       '<button type="button" role="tab" data-scope="mine" aria-selected="false" aria-pressed="false">Мои</button>' +

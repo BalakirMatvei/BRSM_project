@@ -4,6 +4,8 @@ export const BOT_TOKEN = '123456:TEST_TOKEN';
 export const STUDENT_TG = 900001;
 export const ORGANIZER_TG = 900002;
 export const NEW_USER_TG = 900003;
+export const STUDENT_B_TG = 900006;
+export const OTHER_ORGANIZER_TG = 900008;
 export const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:8787';
 
 export function generateInitData(options) {

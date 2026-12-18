@@ -1,3 +1,6 @@
+DELETE FROM rate_limits;
+DELETE FROM admin_audit;
+DELETE FROM anonymous_stats;
 DELETE FROM event_reminders;
 DELETE FROM event_signups;
 DELETE FROM events;
@@ -8,11 +11,14 @@ DELETE FROM admins;
 DELETE FROM profiles;
 
 INSERT INTO admins (tg_id, role) VALUES (900002, 'organizer');
+INSERT INTO admins (tg_id, role) VALUES (900008, 'organizer');
 
-INSERT INTO profiles (tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, login, password_hash, can_notify)
-VALUES (900001, 'Иванов Иван Иванович', 2, 'Математики и информатики', 'СДП-ИИ-261', '734991', '375291234567', 'ivanov.i', NULL, 1);
-INSERT INTO profiles (tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, login, password_hash, can_notify)
-VALUES (900002, 'Петрова Мария Сергеевна', 3, 'Педагогический', 'ФК-21', '735002', '375331112233', 'petrova.m', NULL, 1);
+INSERT INTO profiles (tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, login, password_hash, can_notify, consent_at)
+VALUES (900001, 'Иванов Иван Иванович', 2, 'Математики и информатики', 'СДП-ИИ-261', '734991', '375291234567', 'ivanov.i', NULL, 1, '2026-12-01T10:00:00Z');
+INSERT INTO profiles (tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, login, password_hash, can_notify, consent_at)
+VALUES (900002, 'Петрова Мария Сергеевна', 3, 'Педагогический', 'ФК-21', '735002', '375331112233', 'petrova.m', NULL, 1, '2026-12-01T10:00:00Z');
+INSERT INTO profiles (tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, login, password_hash, can_notify, consent_at)
+VALUES (900006, 'Смирнова Анна Дмитриевна', 1, 'Филологический', 'РФ-11', '735006', '375291112244', 'smirnova.a', NULL, 1, '2026-12-01T10:00:00Z');
 
 INSERT INTO activity_stats (tg_id, attended, streak, volunteer, invited, featured)
 VALUES (900001, 7, 3, 3, 1, NULL);
@@ -32,3 +38,4 @@ VALUES (17, 'IT-хакатон «Молодёжь и цифра»', 'Коман�
 INSERT INTO events (id, title, description, location, starts_at, ends_at, capacity, status, created_by, created_at)
 VALUES (18, 'Встреча с куратором БРСМ', 'Планы на семестр, идеи и вопросы.', 'Зал заседаний, 3 этаж', strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+15 days'), NULL, NULL, 'published', 900002, CURRENT_TIMESTAMP);
 INSERT INTO event_signups (event_id, tg_id, created_at) VALUES (14, 900001, CURRENT_TIMESTAMP);
+INSERT INTO event_signups (event_id, tg_id, created_at) VALUES (17, 900006, CURRENT_TIMESTAMP);

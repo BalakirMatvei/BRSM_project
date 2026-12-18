@@ -1258,6 +1258,10 @@ body.auth-screen .toast {
   background: linear-gradient(90deg, var(--b-red), var(--b-gold));
 }
 
+.overall .bar i {
+  width: var(--progress, 0%);
+}
+
 .overall .bar {
   height: var(--s-10);
   border-radius: var(--radius-sm);
@@ -1621,6 +1625,12 @@ body.auth-screen .toast {
 
 .events-filter {
   margin-bottom: var(--s-16);
+  --seg-count: 3;
+  --seg-index: 0;
+}
+
+.segmented.course {
+  --seg-count: 4;
 }
 
 .events-list {
