@@ -316,6 +316,9 @@
     if (typeof sheet._onDismiss === 'function') sheet._onDismiss();
     sheet.classList.remove('show');
     if (!openSheets.length) sheetOverlay.classList.remove('show');
+    setTimeout(() => {
+      if (!sheet.classList.contains('show') && sheet.parentNode) sheet.parentNode.removeChild(sheet);
+    }, 320);
   }
   function closeTopSheet() {
     const sheet = openSheets[openSheets.length - 1];
@@ -670,6 +673,33 @@
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const tgUser = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
 
+  function hasRole(meData, role) {
+    const roles = meData && Array.isArray(meData.roles) ? meData.roles : [];
+    if (role === 'organizer') return roles.includes('organizer') || roles.includes('admin') || !!(meData && meData.is_admin);
+    if (role === 'admin') return roles.includes('admin') || !!(meData && meData.is_admin);
+    return roles.includes(role);
+  }
+
+  function renderQrInto(container, token) {
+    if (!container || !window.qrcode) return false;
+    try {
+      const qr = window.qrcode(0, 'M');
+      qr.addData(token);
+      qr.make();
+      container.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 1 });
+      const svg = container.querySelector('svg');
+      if (svg) {
+        svg.removeAttribute('width');
+        svg.removeAttribute('height');
+        svg.setAttribute('aria-hidden', 'true');
+        svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+      }
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
   function skeletonCards(count) {
     let html = '';
     for (let i = 0; i < count; i++) {
@@ -788,8 +818,10 @@
       (prefix === 'pass' ? '<button type="button" class="ticket-medal" id="ticketMedal" aria-label="Медаль на билете — выбрать"></button>' : '') +
       '</div>' +
       '<div class="stub"><div class="ticket"><small>Билет №</small><strong id="' + prefix + 'Ticket"></strong></div>' +
-      '<svg class="bars" id="' + prefix + 'Bars" preserveAspectRatio="none" aria-hidden="true"></svg></div>' +
-      '</section></div>';
+      (prefix === 'pass'
+        ? '<button type="button" class="ticket-qr" id="ticketQr" aria-label="Показать QR для организатора"></button>'
+        : '<svg class="bars" id="' + prefix + 'Bars" preserveAspectRatio="none" aria-hidden="true"></svg>') +
+      '</div></section></div>';
   }
 
   function renderCabinetView(container, ctx) {
@@ -806,6 +838,7 @@
       '<main id="cabinetContent" class="hidden">' +
       ticketMarkup('pass') +
       '<a class="menu-card cabinet-menu" href="#/achievements"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="5"/><path d="M8.5 13.5L7 22l5-2.5L17 22l-1.5-8.5"/></svg></span><span class="menu-txt"><strong>Достижения</strong><span>Медали и прогресс активности</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>' +
+      '<a class="menu-card cabinet-menu admin-card hidden" id="adminCard" href="#/admin"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg></span><span class="menu-txt"><strong>Панель администратора</strong><span>Люди, роли, события и статистика</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>' +
       '<h2 class="section-title">Данные профиля</h2>' +
       '<div class="group">' +
       '<div class="cell"><span class="ic">' + makeSvg(ICON_PERSON).outerHTML + '</span><div class="body"><label>ФИО</label><div class="value" id="vFullName"></div></div></div>' +
@@ -954,6 +987,8 @@
       setText('vCourse', data.course ? data.course + ' курс' : '');
       setText('vGroup', data.group_name || '');
       setText('vFaculty', data.faculty || '');
+      const adminCard = container.querySelector('#adminCard');
+      if (adminCard) adminCard.classList.toggle('hidden', !hasRole(data, 'admin'));
       show('cabinetContent');
       ctx.restoreScroll();
     }
@@ -975,7 +1010,8 @@
           invited: Number(data.invited) || 0
         };
         achFeatured = typeof data.featured === 'string' ? data.featured : null;
-        achEarned = ACHIEVEMENTS.filter(a => achievementProgress(achStats, a).done);
+        const earned = Array.isArray(data.earned) ? data.earned : ACHIEVEMENTS.filter(a => achievementProgress(achStats, a).done).map(a => a.id);
+        achEarned = ACHIEVEMENTS.filter(a => earned.includes(a.id));
         updateTicketMedal();
       } catch (err) {}
     }
@@ -987,6 +1023,15 @@
       passMainEl = container.querySelector('#passMain');
       cleanupTilt = bindTicketTilt(wrap, sweep, { strengthX: 9, strengthY: 7 });
       if (ticketMedalEl) ticketMedalEl.addEventListener('click', openMedalSheet);
+      const ticketQr = container.querySelector('#ticketQr');
+      if (ticketQr) {
+        ticketQr.addEventListener('click', () => navigate('#/qr'));
+        if (authHeader) {
+          apiJson('/api/me/qr').then(data => {
+            if (alive.value && data.token) renderQrInto(ticketQr, data.token);
+          }).catch(() => {});
+        }
+      }
     }
 
     async function load(force) {
@@ -1074,6 +1119,7 @@
     const overallBar = container.querySelector('#overallBar');
 
     let stats = { attended: 0, streak: 0, volunteer: 0, invited: 0 };
+    let earnedSet = new Set();
     let featuredId = null;
     let detailSheet = null;
     let actionSheet = null;
@@ -1091,7 +1137,9 @@
     }
 
     function progress(a) {
-      return achievementProgress(stats, a);
+      const p = achievementProgress(stats, a);
+      p.done = earnedSet.has(a.id);
+      return p;
     }
 
     function render() {
@@ -1380,6 +1428,7 @@
         invited: Number(data.invited) || 0
       };
       featuredId = typeof data.featured === 'string' && data.featured ? data.featured : null;
+      earnedSet = new Set(Array.isArray(data.earned) ? data.earned : []);
       overall.hidden = false;
       grid.hidden = false;
       render();
@@ -2654,7 +2703,7 @@
     function loadMe() {
       const cached = cacheGet('/api/me');
       if (cached) {
-        isAdmin = !!cached.data.is_admin;
+        isAdmin = hasRole(cached.data, 'organizer');
         fab.classList.toggle('hidden', !isAdmin);
         if (isCacheFresh(cached)) {
           renderList();
@@ -2664,8 +2713,9 @@
       apiJson('/api/me').then(data => {
         if (!alive.value) return;
         cacheSet('/api/me', data);
-        isAdmin = !!data.is_admin;
+        isAdmin = hasRole(data, 'organizer');
         fab.classList.toggle('hidden', !isAdmin);
+        updateTabbar(currentRoute());
         renderList();
       }).catch(() => {});
     }
@@ -2910,12 +2960,12 @@
 
     const cachedMe = cacheGet('/api/me');
     if (cachedMe) {
-      isAdmin = !!cachedMe.data.is_admin;
+      isAdmin = hasRole(cachedMe.data, 'organizer');
       if (!isCacheFresh(cachedMe)) {
         apiJson('/api/me').then(data => {
           if (!alive.value) return;
           cacheSet('/api/me', data);
-          isAdmin = !!data.is_admin;
+          isAdmin = hasRole(data, 'organizer');
           if (ev) renderDetail();
         }).catch(() => {});
       }
@@ -2939,6 +2989,928 @@
     return renderEventsListView(container, ctx);
   }
 
+  let medalModalOpen = false;
+
+  function showMedalModal(codes) {
+    if (!Array.isArray(codes) || !codes.length) return;
+    const first = ACHIEVEMENTS.find(a => a.id === codes[0]);
+    if (!first) return;
+    medalModalOpen = true;
+    const overlay = el('div', 'medal-modal-overlay');
+    const modal = el('div', 'medal-modal');
+    const big = el('div', 'big');
+    big.innerHTML = medalSVG(first);
+    modal.appendChild(big);
+    modal.appendChild(el('h2', '', 'Новая медаль!'));
+    modal.appendChild(el('p', 'qr-name', first.title));
+    modal.appendChild(el('p', '', first.desc));
+    const btn = el('button', 'btn btn-primary btn-block', 'Отлично');
+    btn.type = 'button';
+    btn.addEventListener('click', async () => {
+      overlay.remove();
+      medalModalOpen = false;
+      try {
+        await apiJson('/api/me/achievements/seen', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ codes })
+        });
+        invalidateCache('/api/achievements');
+      } catch (err) {}
+    });
+    modal.appendChild(btn);
+    overlay.appendChild(modal);
+    document.body.appendChild(overlay);
+    haptic('success');
+  }
+
+  async function checkNewMedals() {
+    if (!authHeader || medalModalOpen) return;
+    try {
+      const data = await apiJson('/api/me/stats');
+      const codes = Array.isArray(data.new_achievements) ? data.new_achievements : [];
+      if (codes.length) showMedalModal(codes);
+    } catch (err) {}
+  }
+
+  function renderQrView(container, ctx) {
+    const alive = { value: true };
+    let token = '';
+    let expiresAt = 0;
+    let fetching = false;
+    let timer = null;
+    let wakeLock = null;
+    const icon = markup => makeSvg(markup).outerHTML;
+    container.innerHTML =
+      '<a class="btn btn-ghost back" href="#/cabinet" aria-label="Назад">' + icon(ICON_BACK) + 'Назад</a>' +
+      '<header class="top"><h1>Покажите организатору</h1><p>Отсканируйте QR-код для отметки посещения</p></header>' +
+      '<div class="qr-layout"><div class="qr-card">' +
+      '<div class="qr-box" id="qrBox"></div>' +
+      '<div class="qr-ring" id="qrRing"><span id="qrSeconds">60</span></div>' +
+      '<div class="qr-name" id="qrName"></div>' +
+      '<div class="qr-ticket" id="qrTicket"></div>' +
+      '<div class="qr-offline hidden" id="qrOffline">Нет соединения. Подключитесь к интернету, чтобы обновить QR</div>' +
+      '</div></div>';
+    const qrBox = container.querySelector('#qrBox');
+    const qrRing = container.querySelector('#qrRing');
+    const qrSeconds = container.querySelector('#qrSeconds');
+    const qrOffline = container.querySelector('#qrOffline');
+
+    async function loadProfile() {
+      try {
+        const cached = cacheGet('/api/me');
+        let data = cached ? cached.data : null;
+        if (!data) {
+          data = await apiJson('/api/me');
+          cacheSet('/api/me', data);
+        }
+        if (!alive.value) return;
+        container.querySelector('#qrName').textContent = data.full_name || '';
+        container.querySelector('#qrTicket').textContent = 'Билет № ' + (data.brsm_ticket || '');
+      } catch (err) {}
+    }
+
+    async function acquireWakeLock() {
+      try {
+        if (navigator.wakeLock && typeof navigator.wakeLock.request === 'function') {
+          wakeLock = await navigator.wakeLock.request('screen');
+        }
+      } catch (err) {}
+    }
+
+    async function refresh() {
+      if (fetching || !alive.value) return;
+      fetching = true;
+      try {
+        const data = await apiJson('/api/me/qr');
+        if (!alive.value) return;
+        token = data.token;
+        expiresAt = Date.parse(data.expires_at) || (Date.now() + 60000);
+        renderQrInto(qrBox, token);
+        qrBox.classList.remove('hidden');
+        qrRing.classList.remove('hidden');
+        qrOffline.classList.add('hidden');
+        updateCountdown();
+      } catch (err) {
+        if (!alive.value) return;
+        if (!token || Date.now() >= expiresAt) {
+          qrBox.classList.add('hidden');
+          qrRing.classList.add('hidden');
+          qrOffline.classList.remove('hidden');
+        }
+      } finally {
+        fetching = false;
+      }
+    }
+
+    function updateCountdown() {
+      if (!expiresAt) return;
+      const leftMs = expiresAt - Date.now();
+      const left = Math.max(0, Math.ceil(leftMs / 1000));
+      qrSeconds.textContent = String(left);
+      qrRing.style.setProperty('--progress', String(Math.max(0, Math.min(100, leftMs / 600))));
+      if (leftMs <= 12000 && leftMs > 0 && !fetching) refresh();
+      if (leftMs <= 0 && !fetching) {
+        qrBox.classList.add('hidden');
+        qrRing.classList.add('hidden');
+        qrOffline.classList.remove('hidden');
+      }
+    }
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') acquireWakeLock();
+      else if (wakeLock) {
+        try { wakeLock.release(); } catch (err) {}
+        wakeLock = null;
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    acquireWakeLock();
+    loadProfile();
+    refresh();
+    timer = setInterval(updateCountdown, 250);
+    ctx.restoreScroll();
+    return () => {
+      alive.value = false;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (wakeLock) {
+        try { wakeLock.release(); } catch (err) {}
+      }
+    };
+  }
+
+  function renderScannerView(container, ctx) {
+    const alive = { value: true };
+    let activeEvents = [];
+    let selectedId = null;
+    let actorId = null;
+    let isAdminActor = false;
+    let sessionLog = [];
+    let scanHandler = null;
+    let pendingManual = null;
+    const currentKey = 'brsm_scanner_event';
+
+    container.innerHTML =
+      '<header class="top"><h1>Сканер</h1><p>Отметка посещения по QR-билету или номеру билета</p></header>' +
+      '<div class="field scanner-select hidden" id="scannerSelectWrap"><span>Мероприятие</span><select id="scannerEvent"></select></div>' +
+      '<section class="state hidden" id="scannerEmpty"><strong>Сейчас нет мероприятий для отметки</strong><span>Отметка доступна за 2 часа до начала и 2 часа после окончания события.</span></section>' +
+      '<section class="state hidden" id="scannerError"><strong>Не удалось загрузить мероприятия</strong><span>Проверьте соединение и попробуйте ещё раз.</span><button type="button" class="btn btn-secondary" id="scannerRetry">Повторить</button></section>' +
+      '<div id="scannerWork" class="hidden">' +
+      '<div class="scanner-counter" id="scannerCounter"></div>' +
+      '<div class="sheet-actions">' +
+      '<button type="button" class="btn btn-primary btn-block" id="scanBtn">' + makeSvg('').outerHTML + 'Сканировать</button>' +
+      '<button type="button" class="btn btn-secondary btn-block" id="manualBtn">Ввести номер билета</button>' +
+      '</div>' +
+      '<p class="form-hint hidden" id="scanUnavailable">Сканирование QR недоступно в этой версии Telegram. Используйте ручной ввод номера билета.</p>' +
+      '<div id="scanResult"></div>' +
+      '<div class="scanner-recent" id="scannerRecent"></div>' +
+      '</div>';
+
+    const selectWrap = container.querySelector('#scannerSelectWrap');
+    const selectEl = container.querySelector('#scannerEvent');
+    const emptyEl = container.querySelector('#scannerEmpty');
+    const errorEl = container.querySelector('#scannerError');
+    const workEl = container.querySelector('#scannerWork');
+    const counterEl = container.querySelector('#scannerCounter');
+    const resultEl = container.querySelector('#scanResult');
+    const recentEl = container.querySelector('#scannerRecent');
+    const scanBtn = container.querySelector('#scanBtn');
+    const manualBtn = container.querySelector('#manualBtn');
+    const unavailableEl = container.querySelector('#scanUnavailable');
+    const canScan = !!(tg && typeof tg.showScanQrPopup === 'function' && (!tg.isVersionAtLeast || tg.isVersionAtLeast('6.4')));
+    scanBtn.innerHTML = makeSvg('').outerHTML + 'Сканировать';
+    scanBtn.firstChild.remove();
+    scanBtn.insertBefore(makeSvg('<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v3M14 20h7"/>'), scanBtn.firstChild);
+    if (!canScan) {
+      scanBtn.disabled = true;
+      unavailableEl.classList.remove('hidden');
+    }
+
+    function hapticResult(kind) {
+      if (kind === 'success') haptic('success');
+      else if (kind === 'error') haptic('error');
+      else haptic('warning');
+    }
+
+    function renderRecent() {
+      recentEl.textContent = '';
+      if (!sessionLog.length) return;
+      const title = el('h2', 'section-title', 'Последние отметки');
+      recentEl.appendChild(title);
+      sessionLog.slice(-10).reverse().forEach(item => {
+        const row = el('div', 'scanner-row');
+        const info = el('div');
+        info.appendChild(el('strong', '', item.full_name || 'Без имени'));
+        info.appendChild(el('span', '', (item.method === 'walk_in' ? 'Без записи' : (item.method === 'manual' ? 'Вручную' : 'QR')) + ' · ' + formatTime(item.checked_at)));
+        row.appendChild(info);
+        const undoBtn = el('button', 'btn btn-sm btn-danger', 'Отменить');
+        undoBtn.type = 'button';
+        undoBtn.addEventListener('click', async () => {
+          const ok = await openConfirm({
+            title: 'Отменить отметку?',
+            text: 'Отметка будет удалена из списка посещений мероприятия.',
+            okLabel: 'Отменить',
+            cancelLabel: 'Оставить'
+          });
+          if (!ok) return;
+          try {
+            await apiJson('/api/organizer/checkin/undo', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ event_id: selectedId, tg_id: item.tg_id })
+            });
+            sessionLog = sessionLog.filter(x => x.tg_id !== item.tg_id);
+            renderRecent();
+            loadAttendance();
+            haptic('success');
+            showToast('Отметка отменена');
+          } catch (err) {
+            haptic('error');
+            showToast(err.message || 'Не удалось отменить отметку', true);
+          }
+        });
+        row.appendChild(undoBtn);
+        recentEl.appendChild(row);
+      });
+    }
+
+    function clearResult() {
+      resultEl.textContent = '';
+    }
+
+    function resultButtons(extra) {
+      const actions = el('div', 'sheet-actions');
+      if (Array.isArray(extra)) extra.forEach(b => actions.appendChild(b));
+      const nextBtn = el('button', 'btn btn-secondary btn-block', 'Сканировать следующего');
+      nextBtn.type = 'button';
+      nextBtn.addEventListener('click', () => {
+        clearResult();
+        if (canScan) startScan();
+      });
+      actions.appendChild(nextBtn);
+      return actions;
+    }
+
+    function showResult(kind, title, lines, extraButtons) {
+      resultEl.textContent = '';
+      const card = el('div', 'scan-result ' + kind);
+      card.appendChild(el('h3', '', title));
+      lines.forEach(line => { if (line) card.appendChild(el('p', '', line)); });
+      card.appendChild(resultButtons(extraButtons));
+      resultEl.appendChild(card);
+      resultEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    function studentLine(student) {
+      return (student.full_name || '') + ' · ' + (student.group_name || '') + ' · ' + (student.course || '') + ' курс';
+    }
+
+    async function loadAttendance() {
+      if (!selectedId) return;
+      try {
+        const data = await apiJson('/api/organizer/events/' + selectedId + '/attendance');
+        if (!alive.value) return;
+        counterEl.textContent = 'Отмечено ' + data.checked_count + ' из ' + data.going_count + ' записавшихся · без записи: ' + data.walk_in_count;
+      } catch (err) {
+        if (alive.value) counterEl.textContent = '';
+      }
+    }
+
+    function addRecent(data) {
+      if (!data || data.status !== 'checked_in') return;
+      sessionLog = sessionLog.filter(x => x.tg_id !== data.student.tg_id);
+      sessionLog.push({
+        tg_id: data.student.tg_id,
+        full_name: data.student.full_name,
+        checked_at: data.checked_at,
+        method: data.method
+      });
+      renderRecent();
+    }
+
+    async function runCheckin(payload) {
+      if (!selectedId) return;
+      const body = Object.assign({ event_id: selectedId }, payload);
+      try {
+        const response = await api(body.event_id ? '/api/organizer/checkin' : '/api/organizer/checkin', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        const data = await response.json().catch(() => ({}));
+        if (response.status === 503 || response.status >= 500) throw new Error('network');
+        if (data.ok && data.status === 'checked_in') {
+          addRecent(data);
+          loadAttendance();
+          hapticResult('success');
+          showResult('ok', 'Отмечен', [studentLine(data.student), 'Способ: ' + (data.method === 'walk_in' ? 'без записи' : (data.method === 'manual' ? 'вручную' : 'QR'))], []);
+        } else if (data.ok && data.status === 'already_checked') {
+          hapticResult('warning');
+          showResult('warn', 'Уже отмечен в ' + formatTime(data.checked_at), [studentLine(data.student)], []);
+        } else if (data.ok && data.status === 'not_registered') {
+          hapticResult('warning');
+          const walkBtn = el('button', 'btn btn-primary btn-block', 'Отметить без записи');
+          walkBtn.type = 'button';
+          walkBtn.addEventListener('click', () => runCheckin(Object.assign({}, payload, { walk_in: true })));
+          const cancelBtn = el('button', 'btn btn-secondary btn-block', 'Отмена');
+          cancelBtn.type = 'button';
+          cancelBtn.addEventListener('click', clearResult);
+          showResult('warn', 'Не записан на событие', [studentLine(data.student)], [walkBtn, cancelBtn]);
+        } else {
+          const messages = {
+            qr_expired: 'QR устарел, попросите обновить',
+            qr_invalid: 'Это не билет БРСМ',
+            ticket_not_found: 'Билет не найден',
+            event_cancelled: 'Мероприятие отменено',
+            outside_window: 'Отметка недоступна вне окна мероприятия',
+            qr_used: 'QR уже использован',
+            event_not_found: 'Мероприятие не найдено'
+          };
+          hapticResult('error');
+          const msg = messages[data.code] || data.error || 'Ошибка проверки';
+          showResult('err', msg, [], []);
+        }
+      } catch (err) {
+        hapticResult('error');
+        const retryBtn = el('button', 'btn btn-primary btn-block', 'Повторить');
+        retryBtn.type = 'button';
+        retryBtn.addEventListener('click', () => runCheckin(payload));
+        const card = el('div', 'scan-result err');
+        card.appendChild(el('h3', '', 'Нет соединения'));
+        card.appendChild(el('p', '', 'Проверьте интернет и повторите — отметка не создастся дважды'));
+        const actions = el('div', 'sheet-actions');
+        actions.appendChild(retryBtn);
+        const nextBtn = el('button', 'btn btn-secondary btn-block', 'Сканировать следующего');
+        nextBtn.type = 'button';
+        nextBtn.addEventListener('click', () => { clearResult(); if (canScan) startScan(); });
+        actions.appendChild(nextBtn);
+        card.appendChild(actions);
+        resultEl.textContent = '';
+        resultEl.appendChild(card);
+      }
+    }
+
+    function openManualSheet() {
+      if (!selectedId) return;
+      clearResult();
+      clearSheets();
+      const sheet = el('div', 'sheet');
+      sheet.setAttribute('role', 'dialog');
+      sheet.setAttribute('aria-modal', 'true');
+      sheet.appendChild(el('div', 'grab'));
+      sheet.appendChild(sheetHeader('Ввести номер билета'));
+      const form = el('form');
+      form.noValidate = true;
+      form.innerHTML = '<label class="field" for="manualTicket"><span>Номер билета БРСМ</span><input id="manualTicket" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="734991"></label><p class="form-error" id="manualError"></p><button type="submit" class="btn btn-primary btn-block" id="manualSubmit">Проверить</button>';
+      sheet.appendChild(form);
+      sheet._onDismiss = () => {};
+      const input = form.querySelector('#manualTicket');
+      const errEl = form.querySelector('#manualError');
+      form.addEventListener('submit', e => {
+        e.preventDefault();
+        const value = input.value.replace(/\D/g, '').slice(0, 6);
+        if (!/^\d{6}$/.test(value)) {
+          errEl.textContent = 'Введите 6 цифр номера билета';
+          return;
+        }
+        closeSheet(sheet);
+        runCheckin({ ticket_number: value });
+      });
+      input.addEventListener('input', () => { input.value = input.value.replace(/\D/g, '').slice(0, 6); });
+      openSheet(sheet);
+      setTimeout(() => input.focus(), 50);
+    }
+
+    function startScan() {
+      clearResult();
+      if (!canScan || !selectedId) {
+        if (!canScan) showToast('Сканирование недоступно, используйте ручной ввод', true);
+        return;
+      }
+      if (!scanHandler) {
+        scanHandler = event => {
+          const text = typeof event === 'string' ? event : (event && event.data ? event.data : '');
+          try {
+            if (tg.closeScanQrPopup) tg.closeScanQrPopup();
+          } catch (err) {}
+          if (text) runCheckin({ token: String(text) });
+        };
+        if (typeof tg.onEvent === 'function') tg.onEvent('qrTextReceived', scanHandler);
+      }
+      try {
+        tg.showScanQrPopup({ text: 'Наведите камеру на QR билета' });
+      } catch (err) {
+        showToast('Не удалось открыть сканер', true);
+      }
+    }
+
+    scanBtn.addEventListener('click', startScan);
+    manualBtn.addEventListener('click', openManualSheet);
+    selectEl.addEventListener('change', () => {
+      selectedId = Number(selectEl.value) || null;
+      try { sessionStorage.setItem(currentKey, String(selectedId || '')); } catch (err) {}
+      clearResult();
+      sessionLog = [];
+      renderRecent();
+      loadAttendance();
+    });
+
+    async function load() {
+      emptyEl.classList.add('hidden');
+      errorEl.classList.add('hidden');
+      workEl.classList.add('hidden');
+      selectWrap.classList.add('hidden');
+      try {
+        const meData = cacheGet('/api/me') ? cacheGet('/api/me').data : null;
+        if (meData) {
+          actorId = meData.tg_id || actorId;
+          isAdminActor = hasRole(meData, 'admin');
+          if (meData.roles && Array.isArray(meData.roles) && meData.roles.length) actorId = actorId || null;
+        }
+        try {
+          const me = cachedMeOrFetch();
+          const meInfo = await me;
+          actorId = meInfo && meInfo.tg_id ? meInfo.tg_id : actorId;
+          if (meInfo && Array.isArray(meInfo.roles)) isAdminActor = hasRole(meInfo, 'admin');
+        } catch (err) {}
+        const data = await apiJson('/api/organizer/events/active');
+        if (!alive.value) return;
+        activeEvents = Array.isArray(data.events) ? data.events : [];
+        if (!activeEvents.length) {
+          emptyEl.classList.remove('hidden');
+          return;
+        }
+        let stored = null;
+        try { stored = sessionStorage.getItem(currentKey); } catch (err) {}
+        const storedEvent = activeEvents.find(ev => String(ev.id) === String(stored));
+        if (storedEvent) selectedId = storedEvent.id;
+        else {
+          const now = Date.now();
+          const ongoing = activeEvents.find(ev => {
+            const s = new Date(ev.starts_at).getTime();
+            const e = ev.ends_at ? new Date(ev.ends_at).getTime() : s;
+            return s <= now && now <= e;
+          });
+          const chosen = ongoing || activeEvents[0];
+          selectedId = chosen.id;
+        }
+        selectEl.innerHTML = '';
+        activeEvents.forEach(ev => {
+          const opt = document.createElement('option');
+          opt.value = String(ev.id);
+          opt.textContent = ev.title + ' · ' + formatFullDate(ev.starts_at);
+          selectEl.appendChild(opt);
+        });
+        selectEl.value = String(selectedId);
+        selectWrap.classList.remove('hidden');
+        workEl.classList.remove('hidden');
+        loadAttendance();
+      } catch (err) {
+        if (!alive.value) return;
+        errorEl.classList.remove('hidden');
+      }
+    }
+
+    async function cachedMeOrFetch() {
+      const cached = cacheGet('/api/me');
+      if (cached) return cached.data;
+      const data = await apiJson('/api/me');
+      cacheSet('/api/me', data);
+      updateTabbar(currentRoute());
+      return data;
+    }
+
+    container.querySelector('#scannerRetry').addEventListener('click', () => load());
+    load();
+    ctx.restoreScroll();
+    return () => {
+      alive.value = false;
+      clearSheets();
+      if (scanHandler && tg && typeof tg.offEvent === 'function') {
+        try { tg.offEvent('qrTextReceived', scanHandler); } catch (err) {}
+      }
+    };
+  }
+
+  function downloadCsvBase64(filename, base64) {
+    try {
+      const binary = atob(base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      const blob = new Blob([bytes], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    } catch (err) {}
+  }
+
+  function renderAdminView(container, params, ctx) {
+    const alive = { value: true };
+    const segments = Array.isArray(params.segments) ? params.segments : [];
+    const section = segments[0] || '';
+    const base = '#/admin';
+    const iconBack = makeSvg(ICON_BACK).outerHTML;
+    function backLink(href) {
+      return '<a class="btn btn-ghost back" href="' + href + '" aria-label="Назад">' + iconBack + 'Назад</a>';
+    }
+    function shell(title, subtitle, contentHtml) {
+      container.innerHTML = backLink(base) +
+        '<header class="top"><h1>' + title + '</h1><p>' + subtitle + '</p></header>' + contentHtml;
+    }
+    function showError(err) {
+      container.innerHTML = backLink(base) + '<section class="state"><strong>Не удалось загрузить данные</strong><span>' + (err && err.status === 403 ? 'Недостаточно прав' : 'Проверьте соединение и попробуйте ещё раз.') + '</span><button type="button" class="btn btn-secondary" id="adminRetry">Повторить</button></section>';
+      const retry = container.querySelector('#adminRetry');
+      if (retry) retry.addEventListener('click', () => renderAdminView(container, params, ctx));
+    }
+    function skeletonHtml() {
+      return '<div class="skel-list">' + skeletonCards(3) + '</div>';
+    }
+    function roleBadges(roles) {
+      if (!Array.isArray(roles) || !roles.length) return 'Студент';
+      return roles.map(r => r === 'admin' ? 'Администратор' : (r === 'organizer' ? 'Организатор' : r)).join(', ');
+    }
+
+    if (!section) {
+      container.innerHTML = backLink('#/cabinet') + '<header class="top"><h1>Панель администратора</h1><p>Проверяем доступ…</p></header>' + skeletonHtml();
+      (async () => {
+        try {
+          let meData = cacheGet('/api/me') ? cacheGet('/api/me').data : null;
+          if (!meData) {
+            meData = await apiJson('/api/me');
+            cacheSet('/api/me', meData);
+          }
+          if (!alive.value) return;
+          if (!hasRole(meData, 'admin')) {
+            container.innerHTML = backLink('#/cabinet') + '<section class="state"><strong>Недостаточно прав</strong><span>Панель доступна только администраторам.</span></section>';
+            return;
+          }
+          const cards = [
+            ['people', 'Люди', 'Поиск по ФИО, билету, группе и телефону', '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>'],
+            ['organizers', 'Организаторы', 'Текущие организаторы и снятие роли', '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.4c2 .7 3.5 2.4 3.5 5.6"/>'],
+            ['events', 'События', 'Все мероприятия, редактирование и отмена', '<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>'],
+            ['stats', 'Статистика', 'Регистрации, факультеты, курсы и посещаемость', '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'],
+            ['audit', 'Журнал', 'Последние действия администраторов и организаторов', '<path d="M6 3h9l4 4v14H6zM15 3v4h4M9 12h7M9 16h7"/>'],
+            ['export', 'Экспорт', 'Выгрузка пользователей и посещаемости в CSV', '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>']
+          ];
+          container.innerHTML = backLink('#/cabinet') +
+            '<header class="top"><h1>Панель администратора</h1><p>Управление пользователями, ролями, событиями и статистикой</p></header>' +
+            '<div class="admin-list">' + cards.map(c =>
+              '<a class="menu-card" href="#/admin/' + c[0] + '"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true">' + c[3] + '</svg></span><span class="menu-txt"><strong>' + c[1] + '</strong><span>' + c[2] + '</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>'
+            ).join('') + '</div>';
+          ctx.restoreScroll();
+        } catch (err) {
+          if (alive.value) showError(err);
+        }
+      })();
+      return () => { alive.value = false; clearSheets(); };
+    }
+
+    if (section === 'people' && segments[1]) {
+      const userId = Number(segments[1]);
+      shell('Карточка пользователя', 'Профиль, роли, посещения и записи', skeletonHtml());
+      function loadPerson() {
+        apiJson('/api/admin/users/' + userId).then(data => {
+          if (!alive.value) return;
+          const u = data.user;
+          const p = u.profile || {};
+          container.innerHTML = backLink('#/admin/people') +
+            '<header class="top"><h1>Карточка пользователя</h1><p id="adminPersonSub"></p></header>' +
+            '<section class="admin-item" id="adminPersonCard"></section>' +
+            '<h2 class="section-title">Записи на мероприятия</h2>' +
+            '<div class="admin-list" id="userSignups"></div>';
+          container.querySelector('#adminPersonSub').textContent = p.full_name || 'Без имени';
+          const card = container.querySelector('#adminPersonCard');
+          card.appendChild(el('strong', '', p.full_name || '—'));
+          card.appendChild(el('span', 'role-badge', roleBadges(u.roles)));
+          card.appendChild(el('span', '', 'Телефон: ' + (p.phone || '—')));
+          card.appendChild(el('span', '', 'Билет: ' + (p.brsm_ticket || '—') + ' · ' + (p.group_name || '—') + ' · ' + (p.course || '—') + ' курс'));
+          card.appendChild(el('span', '', 'Факультет: ' + (p.faculty || '—')));
+          card.appendChild(el('span', '', 'Логин: ' + (p.login || '—') + ' · посещений: ' + u.attended));
+          const rowActions = el('div', 'row-actions');
+          if (u.roles.includes('admin')) rowActions.appendChild(el('span', 'role-badge', 'Администратор задаётся секретом'));
+          else if (u.roles.includes('organizer')) {
+            const revoke = el('button', 'btn btn-sm btn-danger', 'Снять роль организатора');
+            revoke.type = 'button';
+            revoke.id = 'revokeRole';
+            rowActions.appendChild(revoke);
+          } else {
+            const grant = el('button', 'btn btn-sm btn-primary', 'Назначить организатором');
+            grant.type = 'button';
+            grant.id = 'grantRole';
+            rowActions.appendChild(grant);
+          }
+          card.appendChild(rowActions);
+          const signupsWrap = container.querySelector('#userSignups');
+          if (!u.signups.length) signupsWrap.appendChild(el('div', 'state', 'Записей пока нет'));
+          u.signups.forEach(s => {
+            const item = el('div', 'admin-item');
+            item.appendChild(el('strong', '', s.title || ('Событие #' + s.event_id)));
+            item.appendChild(el('span', '', s.starts_at ? formatFullDate(s.starts_at) : ''));
+            signupsWrap.appendChild(item);
+          });
+          const grant = container.querySelector('#grantRole');
+          if (grant) grant.addEventListener('click', async () => {
+            const ok = await openConfirm({ title: 'Назначить организатором?', text: 'Пользователь получит доступ к сканеру и управлению своими событиями.', okLabel: 'Назначить', cancelLabel: 'Отмена', danger: false });
+            if (!ok) return;
+            try {
+              await apiJson('/api/admin/organizers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tg_id: userId }) });
+              invalidateCache('/api/me');
+              showToast('Роль организатора назначена');
+              haptic('success');
+              loadPerson();
+            } catch (err) { showToast(err.message || 'Не удалось назначить роль', true); haptic('error'); }
+          });
+          const revoke = container.querySelector('#revokeRole');
+          if (revoke) revoke.addEventListener('click', async () => {
+            const ok = await openConfirm({ title: 'Снять роль организатора?', text: 'Пользователь потеряет доступ к сканеру и управлению событиями.', okLabel: 'Снять роль', cancelLabel: 'Отмена' });
+            if (!ok) return;
+            try {
+              await apiJson('/api/admin/organizers/' + userId, { method: 'DELETE' });
+              invalidateCache('/api/me');
+              showToast('Роль организатора снята');
+              haptic('success');
+              loadPerson();
+            } catch (err) { showToast(err.message || 'Не удалось снять роль', true); haptic('error'); }
+          });
+        }).catch(err => { if (alive.value) showError(err); });
+      }
+      loadPerson();
+      ctx.restoreScroll();
+      return () => { alive.value = false; clearSheets(); };
+    }
+
+    if (section === 'people') {
+      shell('Люди', 'Поиск по ФИО, номеру билета, группе или телефону', '<form id="adminSearchForm"><div class="field"><span>Поиск</span><input id="adminSearch" placeholder="ФИО, билет, группа, телефон"></div></form><div class="admin-list" id="adminPeople"></div><div class="row-actions" id="adminPager"></div>');
+      const searchInput = container.querySelector('#adminSearch');
+      const peopleEl = container.querySelector('#adminPeople');
+      const pagerEl = container.querySelector('#adminPager');
+      let page = 1;
+      let total = 0;
+      const limit = 20;
+      async function loadPeople() {
+        peopleEl.innerHTML = skeletonHtml();
+        pagerEl.textContent = '';
+        try {
+          const q = encodeURIComponent(searchInput.value.trim());
+          const data = await apiJson('/api/admin/users?q=' + q + '&page=' + page + '&limit=' + limit);
+          if (!alive.value) return;
+          total = data.total;
+          peopleEl.textContent = '';
+          if (!data.users.length) {
+            peopleEl.appendChild(el('div', 'state', 'Пользователи не найдены'));
+          }
+          data.users.forEach(u => {
+            const link = el('a', 'admin-item');
+            link.href = '#/admin/people/' + u.tg_id;
+            link.appendChild(el('strong', '', u.full_name || 'Без имени'));
+            const meta = el('span', '', (u.group_name || '') + ' · ' + (u.course || '—') + ' курс · билет ' + (u.brsm_ticket || '—') + ' · ' + (u.phone || ''));
+            link.appendChild(meta);
+            const role = el('span', 'role-badge', roleBadges(u.roles));
+            link.appendChild(role);
+            peopleEl.appendChild(link);
+          });
+          const pages = Math.max(1, Math.ceil(total / limit));
+          const prev = el('button', 'btn btn-sm btn-secondary', 'Назад');
+          prev.type = 'button';
+          prev.disabled = page <= 1;
+          prev.addEventListener('click', () => { page -= 1; loadPeople(); });
+          const next = el('button', 'btn btn-sm btn-secondary', 'Вперёд');
+          next.type = 'button';
+          next.disabled = page >= pages;
+          next.addEventListener('click', () => { page += 1; loadPeople(); });
+          pagerEl.appendChild(prev);
+          pagerEl.appendChild(el('span', 'form-hint', 'Страница ' + page + ' из ' + pages + ' · всего ' + total));
+          pagerEl.appendChild(next);
+        } catch (err) {
+          if (alive.value) showError(err);
+        }
+      }
+      container.querySelector('#adminSearchForm').addEventListener('submit', e => {
+        e.preventDefault();
+        page = 1;
+        loadPeople();
+      });
+      loadPeople();
+      ctx.restoreScroll();
+      return () => { alive.value = false; clearSheets(); };
+    }
+
+    if (section === 'organizers') {
+      shell('Организаторы', 'Пользователи с ролью организатора', skeletonHtml());
+      async function loadOrganizers() {
+        try {
+          const data = await apiJson('/api/admin/organizers');
+          if (!alive.value) return;
+          container.innerHTML = backLink(base) +
+            '<header class="top"><h1>Организаторы</h1><p>Пользователи с ролью организатора</p></header>' +
+            '<div class="admin-list" id="adminOrganizers"></div>';
+          const wrap = container.querySelector('#adminOrganizers');
+          if (!data.organizers.length) wrap.appendChild(el('div', 'state', 'Организаторов пока нет'));
+          data.organizers.forEach(o => {
+            const item = el('div', 'admin-item');
+            item.appendChild(el('strong', '', o.full_name || ('Telegram ID ' + o.tg_id)));
+            item.appendChild(el('span', '', (o.group_name || '') + ' · ' + (o.phone || '')));
+            item.appendChild(el('span', 'role-badge', roleBadges(o.roles)));
+            const btn = el('button', 'btn btn-sm btn-danger', 'Снять роль');
+            btn.type = 'button';
+            btn.addEventListener('click', async () => {
+              const ok = await openConfirm({ title: 'Снять роль организатора?', text: 'Пользователь потеряет доступ к сканеру и управлению событиями.', okLabel: 'Снять роль', cancelLabel: 'Отмена' });
+              if (!ok) return;
+              try {
+                await apiJson('/api/admin/organizers/' + o.tg_id, { method: 'DELETE' });
+                showToast('Роль организатора снята');
+                haptic('success');
+                loadOrganizers();
+              } catch (err) { showToast(err.message || 'Не удалось снять роль', true); haptic('error'); }
+            });
+            item.appendChild(btn);
+            wrap.appendChild(item);
+          });
+        } catch (err) {
+          if (alive.value) showError(err);
+        }
+      }
+      loadOrganizers();
+      ctx.restoreScroll();
+      return () => { alive.value = false; clearSheets(); };
+    }
+
+    if (section === 'events') {
+      shell('События', 'Все мероприятия, включая отменённые', skeletonHtml());
+      async function loadEventsAdmin() {
+        try {
+          const data = await apiJson('/api/admin/events');
+          if (!alive.value) return;
+          container.innerHTML = backLink(base) +
+            '<header class="top"><h1>События</h1><p>Все мероприятия, включая отменённые</p></header>' +
+            '<div class="admin-list" id="adminEvents"></div>';
+          const wrap = container.querySelector('#adminEvents');
+          if (!data.events.length) wrap.appendChild(el('div', 'state', 'Событий пока нет'));
+          data.events.forEach(ev => {
+            const item = el('div', 'admin-item');
+            item.appendChild(el('strong', '', ev.title));
+            item.appendChild(el('span', '', formatFullDate(ev.starts_at) + ' · ' + ev.location + ' · идут: ' + ev.going_count));
+            const badges = el('div');
+            badges.appendChild(el('span', 'role-badge', ev.status === 'cancelled' ? 'Отменено' : 'Опубликовано'));
+            if (ev.kind === 'volunteer') badges.appendChild(el('span', 'role-badge', 'Волонтёрство'));
+            item.appendChild(badges);
+            const actions = el('div', 'row-actions');
+            const editBtn = el('button', 'btn btn-sm btn-secondary', 'Изменить');
+            editBtn.type = 'button';
+            editBtn.addEventListener('click', () => openEventFormSheet(ev, () => { invalidateCache('/api/events'); loadEventsAdmin(); }));
+            actions.appendChild(editBtn);
+            if (ev.status !== 'cancelled') {
+              const cancelBtn = el('button', 'btn btn-sm btn-danger', 'Отменить');
+              cancelBtn.type = 'button';
+              cancelBtn.addEventListener('click', async () => {
+                const ok = await openConfirm({ title: 'Отменить мероприятие?', text: 'Участники увидят пометку «Отменено».', okLabel: 'Отменить мероприятие', cancelLabel: 'Оставить' });
+                if (!ok) return;
+                try {
+                  await apiJson('/api/admin/events/' + ev.id + '/cancel', { method: 'POST' });
+                  invalidateCache('/api/events');
+                  showToast('Мероприятие отменено');
+                  haptic('success');
+                  loadEventsAdmin();
+                } catch (err) { showToast(err.message || 'Не удалось отменить мероприятие', true); haptic('error'); }
+              });
+              actions.appendChild(cancelBtn);
+            }
+            item.appendChild(actions);
+            wrap.appendChild(item);
+          });
+        } catch (err) {
+          if (alive.value) showError(err);
+        }
+      }
+      loadEventsAdmin();
+      ctx.restoreScroll();
+      return () => { alive.value = false; clearSheets(); };
+    }
+
+    if (section === 'stats') {
+      shell('Статистика', 'Регистрации, факультеты, курсы и посещаемость', skeletonHtml());
+      apiJson('/api/admin/stats').then(data => {
+        if (!alive.value) return;
+        function block(title, rows) {
+          const item = el('div', 'admin-item');
+          item.appendChild(el('strong', '', title));
+          if (!rows.length) item.appendChild(el('span', '', 'Нет данных'));
+          rows.forEach(r => item.appendChild(el('span', '', r)));
+          return item;
+        }
+        const wrap = el('div', 'admin-list');
+        wrap.appendChild(block('Зарегистрировано студентов', [String(data.registered_students)]));
+        wrap.appendChild(block('Регистрации по дням', data.registrations_by_day.map(x => x.day + ': ' + x.count)));
+        wrap.appendChild(block('По факультетам', data.faculties.map(x => x.faculty + ': ' + x.count)));
+        wrap.appendChild(block('По курсам', data.courses.map(x => (x.course || '—') + ' курс: ' + x.count)));
+        wrap.appendChild(block('Посещаемость по событиям', data.attendance_by_event.map(x => x.title + ': отмечено ' + x.attended + ' из ' + x.going)));
+        wrap.appendChild(block('Самые активные', data.top_active.map(x => (x.full_name || '') + ' (' + (x.group_name || '') + '): ' + x.attended)));
+        container.innerHTML = backLink(base) +
+          '<header class="top"><h1>Статистика</h1><p>Регистрации, факультеты, курсы и посещаемость</p></header>';
+        container.appendChild(wrap);
+      }).catch(err => { if (alive.value) showError(err); });
+      ctx.restoreScroll();
+      return () => { alive.value = false; clearSheets(); };
+    }
+
+    if (section === 'audit') {
+      shell('Журнал', 'Последние 200 записей admin_audit', '<div class="field"><span>Действие</span><select id="auditAction"><option value="">Все действия</option></select></div><div class="admin-list" id="auditList"></div>');
+      const select = container.querySelector('#auditAction');
+      const listEl = container.querySelector('#auditList');
+      async function loadAudit() {
+        listEl.innerHTML = skeletonHtml();
+        try {
+          const action = encodeURIComponent(select.value || '');
+          const data = await apiJson('/api/admin/audit' + (action ? '?action=' + action : ''));
+          if (!alive.value) return;
+          const current = select.value;
+          select.innerHTML = '<option value="">Все действия</option>';
+          (data.actions || []).forEach(a => {
+            const opt = document.createElement('option');
+            opt.value = a;
+            opt.textContent = a;
+            select.appendChild(opt);
+          });
+          select.value = current;
+          if (data.actions && !data.actions.includes(current)) select.value = '';
+          listEl.textContent = '';
+          if (!data.entries.length) listEl.appendChild(el('div', 'state', 'Записей нет'));
+          data.entries.forEach(entry => {
+            const item = el('div', 'admin-item');
+            item.appendChild(el('strong', '', entry.action));
+            item.appendChild(el('span', '', entry.object_type + ' ' + entry.object_id + ' · актор ' + entry.actor_tg_id));
+            item.appendChild(el('span', '', entry.created_at));
+            listEl.appendChild(item);
+          });
+        } catch (err) {
+          if (alive.value) showError(err);
+        }
+      }
+      select.addEventListener('change', loadAudit);
+      loadAudit();
+      ctx.restoreScroll();
+      return () => { alive.value = false; clearSheets(); };
+    }
+
+    if (section === 'export') {
+      shell('Экспорт', 'Выгрузка в CSV (UTF-8 с BOM)', skeletonHtml());
+      apiJson('/api/admin/events').then(data => {
+        if (!alive.value) return;
+        container.innerHTML = backLink(base) +
+          '<header class="top"><h1>Экспорт</h1><p>Выгрузка в CSV (UTF-8 с BOM)</p></header>' +
+          '<div class="admin-list">' +
+          '<div class="admin-item"><strong>Все пользователи</strong><span>Профили, роли, согласие и даты</span><button type="button" class="btn btn-primary btn-sm" id="exportUsers">Выгрузить пользователей</button></div>' +
+          '<div class="admin-item"><strong>Посещаемость события</strong><div class="field"><span>Мероприятие</span><select id="exportEvent"></select></div><button type="button" class="btn btn-secondary btn-sm" id="exportEventBtn">Выгрузить посещаемость</button></div>' +
+          '</div>';
+        const evSelect = container.querySelector('#exportEvent');
+        data.events.forEach(ev => {
+          const opt = document.createElement('option');
+          opt.value = String(ev.id);
+          opt.textContent = ev.title + ' · ' + formatFullDate(ev.starts_at);
+          evSelect.appendChild(opt);
+        });
+        async function doExport(btn, payload) {
+          setLoading(btn, true);
+          try {
+            const result = await apiJson('/api/admin/export', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload)
+            });
+            setLoading(btn, false);
+            if (result.sent) {
+              showToast('Файл отправлен в Telegram');
+              haptic('success');
+            } else if (result.csv_base64) {
+              downloadCsvBase64(result.filename || 'export.csv', result.csv_base64);
+              showToast('Файл отправлен не был — CSV скачан в браузере');
+              haptic('success');
+            }
+          } catch (err) {
+            setLoading(btn, false);
+            showToast(err.message || 'Не удалось выполнить экспорт', true);
+            haptic('error');
+          }
+        }
+        container.querySelector('#exportUsers').addEventListener('click', e => doExport(e.currentTarget, { scope: 'users' }));
+        container.querySelector('#exportEventBtn').addEventListener('click', e => doExport(e.currentTarget, { scope: 'event', event_id: Number(evSelect.value) }));
+      }).catch(err => { if (alive.value) showError(err); });
+      ctx.restoreScroll();
+      return () => { alive.value = false; clearSheets(); };
+    }
+
+    shell('Панель администратора', 'Раздел не найден', '<section class="state"><strong>Раздел не найден</strong><span>Вернитесь в панель администратора.</span><a class="btn btn-primary" href="#/admin">К панели</a></section>');
+    ctx.restoreScroll();
+    return () => { alive.value = false; clearSheets(); };
+  }
+
+
   const scrollMemory = new Map();
   let activeRouteKey = null;
   let pendingRestoreY = 0;
@@ -2946,13 +3918,22 @@
 
   function currentRoute() {
     const hash = location.hash || '';
-    const match = hash.match(/^#\/(cabinet|events|achievements|register|login)(?:\/(\d+))?\/?$/);
+    const match = hash.match(/^#\/(cabinet|events|achievements|register|login|qr|scanner|admin)(?:\/([^?]*))?\/?$/);
     if (!match) return { name: 'events', params: {}, raw: '#/events' };
-    return { name: match[1], params: match[2] ? { id: Number(match[2]) } : {}, raw: hash };
+    const rest = (match[2] || '').replace(/\/$/, '');
+    const params = {};
+    if (match[1] === 'events' && /^\d+$/.test(rest)) params.id = Number(rest);
+    if (match[1] === 'admin') params.segments = rest ? rest.split('/').filter(Boolean) : [];
+    return { name: match[1], params, raw: hash };
   }
 
   function updateTabbar(route) {
-    const isTab = route.name === 'cabinet' || route.name === 'events' || route.name === 'achievements';
+    const meData = cacheGet('/api/me') ? cacheGet('/api/me').data : null;
+    const canOrganize = hasRole(meData, 'organizer');
+    const scannerTab = tabbar.querySelector('[data-tab="scanner"]');
+    if (scannerTab) scannerTab.hidden = !canOrganize;
+    tabbar.classList.toggle('has-scanner', canOrganize);
+    const isTab = route.name === 'cabinet' || route.name === 'events' || route.name === 'achievements' || (route.name === 'scanner' && canOrganize);
     tabbar.hidden = !isTab;
     tabbar.querySelectorAll('.tabbar-item').forEach(item => {
       const active = isTab && item.dataset.tab === route.name;
@@ -2967,7 +3948,7 @@
   let backBound = false;
   let lastBackVisible = null;
   function updateBackButton(route) {
-    const visible = route.name === 'events' && !!route.params.id;
+    const visible = (route.name === 'events' && !!route.params.id) || route.name === 'qr' || route.name === 'admin';
     recordDebug(debugState.backButton, { action: visible ? 'show' : 'hide' });
     if (!tg || !tg.BackButton) return;
     try {
@@ -3008,6 +3989,9 @@
       else if (route.name === 'register') currentCleanup = renderRegisterView(viewEl, ctx);
       else if (route.name === 'login') currentCleanup = renderLoginView(viewEl, ctx);
       else if (route.name === 'events') currentCleanup = renderEventsView(viewEl, route.params, ctx);
+      else if (route.name === 'qr') currentCleanup = renderQrView(viewEl, ctx);
+      else if (route.name === 'scanner') currentCleanup = renderScannerView(viewEl, ctx);
+      else if (route.name === 'admin') currentCleanup = renderAdminView(viewEl, route.params, ctx);
       else {
         viewEl.innerHTML = '<section class="state"><strong>Страница не найдена</strong><span>Проверьте адрес и попробуйте ещё раз.</span><a class="btn btn-primary" href="#/events">К мероприятиям</a></section>';
       }
@@ -3018,6 +4002,7 @@
     }
     updateTabbar(route);
     updateBackButton(route);
+    if (!medalModalOpen) setTimeout(checkNewMedals, 0);
   }
   let containerRestoreY = 0;
 

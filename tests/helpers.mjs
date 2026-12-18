@@ -66,7 +66,19 @@ export function telegramStubScript(options) {
         expand: function () {},
         close: function () {},
         onEvent: function (name, cb) { (window.__TG_EVENTS || (window.__TG_EVENTS = {}))[name] = cb; },
-        offEvent: function () {},
+        offEvent: function (name) { if (window.__TG_EVENTS) delete window.__TG_EVENTS[name]; },
+        showScanQrPopup: function (params) {
+          log.scanPopups = log.scanPopups || [];
+          log.scanPopups.push(params);
+          window.__TG_SCAN_OPEN = true;
+          setTimeout(function () {
+            if (window.__TG_SCAN_OPEN && window.__TG_SCAN_RESULT && window.__TG_EVENTS && window.__TG_EVENTS.qrTextReceived) {
+              window.__TG_EVENTS.qrTextReceived({ data: window.__TG_SCAN_RESULT });
+            }
+          }, 50);
+          return true;
+        },
+        closeScanQrPopup: function () { window.__TG_SCAN_OPEN = false; log.scanClosed = (log.scanClosed || 0) + 1; },
         HapticFeedback: {
           impactOccurred: function (style) { log.haptics.push({ type: 'impact', arg: style }); },
           notificationOccurred: function (type) { log.haptics.push({ type: 'notification', arg: type }); },

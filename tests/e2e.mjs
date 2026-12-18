@@ -69,6 +69,7 @@ await test('Регистрация → кабинет, requestWriteAccess и can
   try {
     await page.goto(BASE_URL + '/#/register', { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#regForm');
+    await page.waitForTimeout(400);
     await page.fill('#full_name', 'Сидоров Алексей Петрович');
     await page.fill('#brsm_ticket', '741258');
     await page.fill('#phone', '375291112233');
@@ -411,12 +412,12 @@ await test('Визуальные исправления: билет, дости�
     const ticket = await page.evaluate(() => {
       const who = getComputedStyle(document.querySelector('.pass .who'));
       const ticketBox = getComputedStyle(document.querySelector('.pass .ticket'));
-      const bars = document.querySelector('.pass .bars');
+      const qrBtn = document.querySelector('#ticketQr');
       const label = getComputedStyle(document.querySelector('.cell label'));
       return {
         whoBg: who.backgroundImage,
         ticketBg: ticketBox.backgroundImage,
-        barsHidden: bars.getAttribute('aria-hidden'),
+        hasQr: !!qrBtn,
         labelTransform: label.textTransform,
         appPadding: parseFloat(getComputedStyle(document.getElementById('app')).paddingBottom),
         tabbarHeight: document.getElementById('tabbar').getBoundingClientRect().height
@@ -424,7 +425,7 @@ await test('Визуальные исправления: билет, дости�
     });
     assert.notEqual(ticket.whoBg, 'none');
     assert.notEqual(ticket.ticketBg, 'none');
-    assert.equal(ticket.barsHidden, 'true');
+    assert.equal(ticket.hasQr, true);
     assert.equal(ticket.labelTransform, 'none');
     assert.ok(ticket.appPadding >= ticket.tabbarHeight);
     await page.locator('#tabbar a[data-tab="achievements"]').click();

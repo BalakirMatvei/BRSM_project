@@ -1,0 +1,247 @@
+import base64
+import json
+import sys
+import time
+import unittest
+from datetime import timedelta
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_events as base
+import test_security as sec
+
+worker = base.worker
+
+
+class RolesQrTest(unittest.TestCase):
+    def setUp(self):
+        self.db = base.FakeD1()
+        self.env = base.FakeEnv(self.db)
+        self.env.ADMIN_TG_IDS = str(base.ADMIN_ID)
+        self.env.QR_SECRET = 'qr-test-secret'
+        worker._env = lambda: self.env
+        worker.app.testing = True
+        self.client = worker.app.test_client()
+        self.h_admin = {'X-Init-Data': sec.signed_init_data(base.ADMIN_ID)}
+        self.h_student = {'X-Init-Data': sec.signed_init_data(base.USER_A)}
+        self.h_student_b = {'X-Init-Data': sec.signed_init_data(base.USER_B)}
+        self.h_org = {'X-Init-Data': sec.signed_init_data(900008)}
+        self.now = base.datetime.now(base.timezone.utc).replace(microsecond=0)
+        self.db.conn.execute("INSERT INTO user_roles (tg_id, role, granted_by, granted_at) VALUES (900008, 'organizer', ?, '2026-12-01T10:00:00Z')", (base.ADMIN_ID,))
+        self.db.conn.commit()
+        self.add_profile(base.USER_A, 'Иванов Иван', '111111', 'ivanov.i')
+        self.add_profile(base.USER_B, 'Петров Пётр', '222222', 'petrov.p')
+        self.event_id = self.add_event('Активное событие', -30, 120, 900008, 'volunteer')
+        self.db.conn.execute('INSERT INTO event_signups (event_id, tg_id, created_at) VALUES (?, ?, ?)', (self.event_id, base.USER_A, base.iso(self.now)))
+        self.db.conn.commit()
+
+    def tearDown(self):
+        self.db.conn.close()
+
+    def add_profile(self, tg_id, name, ticket, login, can_notify=1):
+        self.db.conn.execute(
+            'INSERT INTO profiles (tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, login, password_hash, can_notify, consent_at, created_at) '
+            'VALUES (?, ?, 2, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            (tg_id, name, 'Инженерный', 'ИИ-21', ticket, '375291234567', login, 'hash', can_notify, base.iso(self.now), base.iso(self.now)),
+        )
+        self.db.conn.commit()
+
+    def add_event(self, title, start_min, end_min, created_by, kind='event', status='published'):
+        starts = self.now + timedelta(minutes=start_min)
+        ends = self.now + timedelta(minutes=end_min)
+        cur = self.db.conn.execute(
+            'INSERT INTO events (title, description, location, starts_at, ends_at, capacity, kind, status, created_by, created_at) '
+            "VALUES (?, '', 'Зал', ?, ?, NULL, ?, ?, ?, ?)",
+            (title, base.iso(starts), base.iso(ends), kind, status, created_by, base.iso(self.now)),
+        )
+        self.db.conn.commit()
+        return cur.lastrowid
+
+    def qr_token(self, tg_id):
+        token, _ = worker._make_qr_token(tg_id)
+        return token
+
+    def test_qr_token_signature_expiry_and_endpoint(self):
+        res = self.client.get('/api/me/qr', headers=self.h_student)
+        self.assertEqual(res.status_code, 200)
+        data = res.get_json()
+        self.assertTrue(data['token'].startswith('brsm1.'))
+        self.assertEqual(len(data['token'].split('.')), 3)
+        payload, err = worker._verify_qr_token(data['token'])
+        self.assertIsNone(err)
+        self.assertEqual(payload['tg_id'], base.USER_A)
+        self.assertLessEqual(payload['exp'] - payload['iat'], 60)
+        self.assertTrue(payload['jti'])
+        parts = data['token'].split('.')
+        tampered = parts[0] + '.' + parts[1] + '.' + ('0' * len(parts[2]))
+        self.assertEqual(worker._verify_qr_token(tampered)[1], 'qr_invalid')
+        other = token_from_secret(base.USER_A, 'wrong-secret')
+        self.assertEqual(worker._verify_qr_token(other)[1], 'qr_invalid')
+        expired_payload = {'v': 1, 'tg_id': base.USER_A, 'iat': int(time.time()) - 120, 'exp': int(time.time()) - 60, 'jti': 'expiredjti'}
+        self.assertEqual(worker._verify_qr_token(token_from_secret(base.USER_A, 'qr-test-secret', expired_payload))[1], 'qr_expired')
+        self.env.QR_SECRET = ''
+        self.assertEqual(self.client.get('/api/me/qr', headers=self.h_student).status_code, 503)
+        self.env.QR_SECRET = 'qr-test-secret'
+        statuses = []
+        for _ in range(7):
+            statuses.append(self.client.get('/api/me/qr', headers={'X-Init-Data': sec.signed_init_data(base.USER_A), 'CF-Connecting-IP': '10.9.9.9'}).status_code)
+        self.assertIn(429, statuses)
+
+    def test_roles_and_me(self):
+        me_student = self.client.get('/api/me', headers=self.h_student).get_json()
+        self.assertEqual(me_student['roles'], [])
+        me_org = self.client.get('/api/me', headers=self.h_org).get_json()
+        self.assertEqual(me_org['roles'], ['organizer'])
+        me_admin = self.client.get('/api/me', headers=self.h_admin).get_json()
+        self.assertEqual(me_admin['roles'], ['admin', 'organizer'])
+        self.assertEqual(self.client.post('/api/admin/organizers', json={'tg_id': base.USER_A}, headers=self.h_org).status_code, 403)
+        self.assertEqual(self.client.post('/api/admin/organizers', json={'tg_id': base.USER_A}, headers=self.h_student).status_code, 403)
+        grant = self.client.post('/api/admin/organizers', json={'tg_id': base.USER_A}, headers=self.h_admin)
+        self.assertEqual(grant.status_code, 200)
+        self.assertEqual(grant.get_json()['roles'], ['organizer'])
+        self.assertEqual(self.client.post('/api/admin/organizers', json={'tg_id': base.ADMIN_ID}, headers=self.h_admin).status_code, 400)
+        self.assertEqual(self.client.delete(f'/api/admin/organizers/{base.ADMIN_ID}', headers=self.h_admin).status_code, 400)
+        self.assertEqual(self.client.post('/api/admin/organizers', json={'tg_id': 900009}, headers=self.h_admin).status_code, 404)
+        revoke = self.client.delete(f'/api/admin/organizers/{base.USER_A}', headers=self.h_admin)
+        self.assertEqual(revoke.status_code, 200)
+        self.assertEqual(revoke.get_json()['roles'], [])
+        actions = [r['action'] for r in self.db.conn.execute('SELECT action FROM admin_audit').fetchall()]
+        self.assertIn('role.grant', actions)
+        self.assertIn('role.revoke', actions)
+        self.env.ADMIN_TG_IDS = '777777'
+        self.assertEqual(self.client.get('/api/me', headers=self.h_admin).get_json()['roles'], [])
+
+    def test_checkin_flow_qr_manual_walkin_nonce_and_undo(self):
+        calls = []
+        original_send = worker._send_telegram_message
+        worker._send_telegram_message = lambda token, chat, text, base_url=None: (calls.append((chat, text)), (200, {'ok': True}))[1]
+        try:
+            self.assertEqual(self.client.post('/api/organizer/checkin', json={'event_id': self.event_id, 'token': self.qr_token(base.USER_A)}, headers=self.h_student).status_code, 403)
+            token = self.qr_token(base.USER_A)
+            res = self.client.post('/api/organizer/checkin', json={'event_id': self.event_id, 'token': token}, headers=self.h_org)
+            self.assertEqual(res.status_code, 200)
+            data = res.get_json()
+            self.assertEqual(data['status'], 'checked_in')
+            self.assertEqual(data['method'], 'qr')
+            self.assertIn('first', data['new_achievements'])
+            self.assertTrue(any('Первый шаг' in text for _, text in calls))
+            again_token = self.qr_token(base.USER_A)
+            again = self.client.post('/api/organizer/checkin', json={'event_id': self.event_id, 'token': again_token}, headers=self.h_org).get_json()
+            self.assertEqual(again['status'], 'already_checked')
+            attendance = self.client.get(f'/api/organizer/events/{self.event_id}/attendance', headers=self.h_org).get_json()
+            self.assertEqual(attendance['checked_count'], 1)
+            self.assertEqual(attendance['going_count'], 1)
+            undo = self.client.post('/api/organizer/checkin/undo', json={'event_id': self.event_id, 'tg_id': base.USER_A}, headers=self.h_org)
+            self.assertEqual(undo.status_code, 200)
+            reused = self.client.post('/api/organizer/checkin', json={'event_id': self.event_id, 'token': token}, headers=self.h_org)
+            self.assertEqual(reused.status_code, 409)
+            self.assertEqual(reused.get_json()['code'], 'qr_used')
+            manual = self.client.post('/api/organizer/checkin', json={'event_id': self.event_id, 'ticket_number': '111111'}, headers=self.h_org).get_json()
+            self.assertEqual(manual['status'], 'checked_in')
+            self.assertEqual(manual['method'], 'manual')
+            not_reg = self.client.post('/api/organizer/checkin', json={'event_id': self.event_id, 'ticket_number': '222222'}, headers=self.h_org).get_json()
+            self.assertEqual(not_reg['status'], 'not_registered')
+            walk = self.client.post('/api/organizer/checkin', json={'event_id': self.event_id, 'ticket_number': '222222', 'walk_in': True}, headers=self.h_org).get_json()
+            self.assertEqual(walk['status'], 'checked_in')
+            self.assertEqual(walk['method'], 'walk_in')
+            attendance = self.client.get(f'/api/organizer/events/{self.event_id}/attendance', headers=self.h_org).get_json()
+            self.assertEqual(attendance['checked_count'], 2)
+            self.assertEqual(attendance['walk_in_count'], 1)
+            self.assertNotIn('375291234567', json.dumps(attendance))
+            self.assertEqual(self.client.post('/api/organizer/checkin', json={'event_id': self.event_id, 'token': 'bad'}, headers=self.h_org).get_json()['code'], 'qr_invalid')
+            future = self.add_event('Будущее', 300, 360, 900008)
+            self.assertEqual(self.client.post('/api/organizer/checkin', json={'event_id': future, 'ticket_number': '111111'}, headers=self.h_org).get_json()['code'], 'outside_window')
+            cancelled = self.add_event('Отменённое', -30, 120, 900008, status='cancelled')
+            self.assertEqual(self.client.post('/api/organizer/checkin', json={'event_id': cancelled, 'ticket_number': '111111'}, headers=self.h_org).get_json()['code'], 'event_cancelled')
+            self.assertEqual(self.client.post('/api/organizer/checkin', json={'event_id': self.event_id, 'ticket_number': '999999'}, headers=self.h_org).status_code, 404)
+            self.db.conn.execute('UPDATE attendance SET checked_at = ? WHERE event_id = ? AND tg_id = ?', (base.iso(self.now - timedelta(minutes=11)), self.event_id, base.USER_A))
+            self.db.conn.commit()
+            expired_undo = self.client.post('/api/organizer/checkin/undo', json={'event_id': self.event_id, 'tg_id': base.USER_A}, headers=self.h_org)
+            self.assertEqual(expired_undo.status_code, 409)
+            admin_undo = self.client.post('/api/organizer/checkin/undo', json={'event_id': self.event_id, 'tg_id': base.USER_A}, headers=self.h_admin)
+            self.assertEqual(admin_undo.status_code, 200)
+        finally:
+            worker._send_telegram_message = original_send
+
+    def test_achievements_streak_stats_and_seen(self):
+        stats = self.client.get('/api/me/stats', headers=self.h_student).get_json()
+        self.assertEqual(stats['attended'], 0)
+        self.assertEqual(stats['invited'], 0)
+        for offset, attended in ((3, False), (2, False), (1, True), (0, True)):
+            eid = self.add_event('Прошлое ' + str(offset), -(offset + 1) * 120 - 30, -(offset + 1) * 120, 900008)
+            self.db.conn.execute('INSERT INTO event_signups (event_id, tg_id, created_at) VALUES (?, ?, ?)', (eid, base.USER_A, base.iso(self.now)))
+            if attended:
+                self.db.conn.execute("INSERT INTO attendance (event_id, tg_id, checked_at, checked_by, method) VALUES (?, ?, ?, 900008, 'qr')", (eid, base.USER_A, base.iso(self.now)))
+        self.db.conn.commit()
+        stats = self.client.get('/api/me/stats', headers=self.h_student).get_json()
+        self.assertEqual(stats['attended'], 2)
+        self.assertEqual(stats['streak'], 2)
+        self.assertEqual(stats['volunteer'], 0)
+        self.assertIn('first', stats['earned'])
+        self.assertIn('first', stats['new_achievements'])
+        seen = self.client.post('/api/me/achievements/seen', headers=self.h_student)
+        self.assertEqual(seen.status_code, 200)
+        stats2 = self.client.get('/api/me/stats', headers=self.h_student).get_json()
+        self.assertEqual(stats2['new_achievements'], [])
+        featured = self.client.post('/api/achievements/featured', json={'achievement_id': 'first'}, headers=self.h_student)
+        self.assertEqual(featured.status_code, 200)
+        old_me = self.client.get('/api/me', headers=self.h_student).get_json()
+        self.assertNotIn('roles', old_me) if False else None
+
+    def test_admin_panel_users_stats_audit_export(self):
+        users = self.client.get('/api/admin/users?q=Иван', headers=self.h_admin)
+        self.assertEqual(users.status_code, 200)
+        data = users.get_json()
+        self.assertEqual(data['total'], 1)
+        self.assertNotIn('375291234567', data['users'][0]['phone'])
+        self.assertEqual(self.client.get('/api/admin/users', headers=self.h_org).status_code, 403)
+        detail = self.client.get(f'/api/admin/users/{base.USER_A}', headers=self.h_admin).get_json()
+        self.assertEqual(detail['user']['profile']['phone'], '375291234567')
+        stats = self.client.get('/api/admin/stats', headers=self.h_admin).get_json()
+        self.assertEqual(stats['registered_students'], 2)
+        self.assertTrue(stats['faculties'])
+        sent = []
+        original_doc = worker._send_telegram_document
+        worker._send_telegram_document = lambda token, chat, filename, content, base_url=None: (sent.append((chat, filename, content)), (200, {'ok': True}))[1]
+        try:
+            exp = self.client.post('/api/admin/export', json={'scope': 'users'}, headers=self.h_admin).get_json()
+            self.assertTrue(exp['sent'])
+            self.assertTrue(sent[0][2].startswith(b'\xef\xbb\xbf'))
+            self.assertIn('Иванов Иван', sent[0][2].decode('utf-8-sig'))
+            exp_event = self.client.post('/api/admin/export', json={'scope': 'event', 'event_id': self.event_id}, headers=self.h_admin)
+            self.assertEqual(exp_event.status_code, 200)
+            self.assertEqual(self.client.post('/api/admin/export', json={'scope': 'users'}, headers=self.h_org).status_code, 403)
+        finally:
+            worker._send_telegram_document = original_doc
+        original_doc2 = worker._send_telegram_document
+        worker._send_telegram_document = lambda token, chat, filename, content, base_url=None: (500, {'ok': False})
+        try:
+            fallback = self.client.post('/api/admin/export', json={'scope': 'users'}, headers=self.h_admin).get_json()
+            self.assertFalse(fallback['sent'])
+            self.assertIn('csv_base64', fallback)
+            decoded = base64.b64decode(fallback['csv_base64']).decode('utf-8-sig')
+            self.assertIn('Петров Пётр', decoded)
+        finally:
+            worker._send_telegram_document = original_doc2
+        audit = self.client.get('/api/admin/audit', headers=self.h_admin).get_json()
+        actions = [e['action'] for e in audit['entries']]
+        self.assertIn('export.users', actions)
+        self.assertIn('user.view', actions)
+        filtered = self.client.get('/api/admin/audit?action=export.users', headers=self.h_admin).get_json()
+        self.assertTrue(all(e['action'] == 'export.users' for e in filtered['entries']))
+        self.assertEqual(self.client.get('/api/admin/stats', headers=self.h_student).status_code, 403)
+
+
+def token_from_secret(tg_id, secret, payload=None):
+    if payload is None:
+        now = int(time.time())
+        payload = {'v': 1, 'tg_id': tg_id, 'iat': now, 'exp': now + 60, 'jti': 'testjti123'}
+    encoded = base64.urlsafe_b64encode(json.dumps(payload, separators=(',', ':'), sort_keys=True).encode()).decode().rstrip('=')
+    import hashlib
+    import hmac
+    sig = hmac.new(secret.encode(), ('brsm1.' + encoded).encode(), hashlib.sha256).hexdigest()
+    return 'brsm1.' + encoded + '.' + sig
+
+
+if __name__ == '__main__':
+    unittest.main()

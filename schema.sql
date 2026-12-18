@@ -10,7 +10,8 @@ CREATE TABLE IF NOT EXISTS profiles (
     password_hash TEXT,
     can_notify INTEGER NOT NULL DEFAULT 0,
     notify_blocked INTEGER NOT NULL DEFAULT 0,
-    consent_at TEXT
+    consent_at TEXT,
+    created_at TEXT
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_brsm_ticket
@@ -51,6 +52,7 @@ CREATE TABLE IF NOT EXISTS events (
     starts_at TEXT NOT NULL,
     ends_at TEXT,
     capacity INTEGER,
+    kind TEXT NOT NULL DEFAULT 'event' CHECK (kind IN ('event', 'volunteer')),
     status TEXT NOT NULL DEFAULT 'published' CHECK (status IN ('published', 'cancelled')),
     created_by INTEGER NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -101,3 +103,34 @@ CREATE TABLE IF NOT EXISTS anonymous_stats (
 
 CREATE INDEX IF NOT EXISTS idx_admin_audit_created_at ON admin_audit (created_at);
 CREATE INDEX IF NOT EXISTS idx_event_signups_created_at ON event_signups (created_at);
+
+CREATE TABLE IF NOT EXISTS user_roles (
+    tg_id INTEGER PRIMARY KEY,
+    role TEXT NOT NULL DEFAULT 'organizer',
+    granted_by INTEGER,
+    granted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS attendance (
+    event_id INTEGER NOT NULL,
+    tg_id INTEGER NOT NULL,
+    checked_at TEXT NOT NULL,
+    checked_by INTEGER NOT NULL,
+    method TEXT NOT NULL CHECK (method IN ('qr', 'manual', 'walk_in')),
+    PRIMARY KEY (event_id, tg_id)
+);
+
+CREATE TABLE IF NOT EXISTS qr_nonces (
+    jti TEXT PRIMARY KEY,
+    exp INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_qr_nonces_exp ON qr_nonces (exp);
+
+CREATE TABLE IF NOT EXISTS user_achievements (
+    tg_id INTEGER NOT NULL,
+    code TEXT NOT NULL,
+    unlocked_at TEXT NOT NULL,
+    seen INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (tg_id, code)
+);

@@ -559,6 +559,10 @@
   backdrop-filter: blur(18px);
 }
 
+.tabbar.has-scanner {
+  grid-template-columns: repeat(4, 1fr);
+}
+
 .tabbar[hidden] {
   display: none;
 }

@@ -106,6 +106,9 @@ class FakeEnv:
     def __init__(self, db):
         self.DB = db
         self.BOT_TOKEN = BOT_TOKEN
+        self.ADMIN_TG_IDS = str(ADMIN_ID)
+        self.QR_SECRET = 'test-qr-secret'
+        self.IP_HASH_SALT = 'test-ip-salt'
 
 
 def init_data_for(tg_id, auth_date=None):
@@ -333,7 +336,7 @@ class EventsApiTest(unittest.TestCase):
         self.assertEqual(rows[0]['full_name'], 'Иванов Иван')
         self.assertEqual(rows[0]['group_name'], 'СДП-ИИ-261')
         self.assertEqual(rows[0]['course'], 2)
-        self.assertEqual(rows[0]['phone'], '375291234567')
+        self.assertEqual(rows[0]['phone'], '+375 (***) ***-**-67')
 
         cancelled = self.client.post(f'/api/admin/events/{event_id}/cancel', headers=self.headers_admin)
         self.assertEqual(cancelled.status_code, 200)

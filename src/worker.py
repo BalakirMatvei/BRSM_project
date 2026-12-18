@@ -1,5 +1,8 @@
+import base64
+import csv
 import hashlib
 import hmac
+import io
 import json
 import logging
 import re
@@ -54,7 +57,19 @@ LOGIN_LOCK_SECONDS = 15 * 60
 MAX_BODY_BYTES = 10 * 1024
 MAX_JSON_DEPTH = 6
 MAX_DAILY_SIGNUPS = 20
-RATE_LIMITS = {'read': 120, 'write': 20, 'admin': 30}
+RATE_LIMITS = {'read': 120, 'write': 20, 'admin': 30, 'organizer': 30, 'qr': 6}
+QR_TTL = 60
+EVENT_KINDS = ('event', 'volunteer')
+ACHIEVEMENT_TITLES = {
+    'first': 'Первый шаг',
+    'five': 'Активист',
+    'ten': 'Десятка',
+    'vet': 'Ветеран',
+    'streak': 'В огне',
+    'vol': 'Волонтёр',
+    'team': 'Команда',
+    'flag': 'Знаменосец',
+}
 SECURITY_CSP = (
     "default-src 'self'; "
     "script-src 'self' https://telegram.org; "
@@ -198,6 +213,8 @@ def _ip_hash():
 def _request_bucket():
     if request.path.startswith('/api/admin/'):
         return 'admin'
+    if request.path.startswith('/api/organizer/checkin'):
+        return 'organizer'
     if request.method in ('GET', 'HEAD'):
         return 'read'
     return 'write'
@@ -351,7 +368,7 @@ def _guard_request():
     g.rate_bucket = kind
     ip_key = _ip_hash()
     if ip_key:
-        limited = _rate_limit_check('ip:' + ip_key, kind)
+        limited = _rate_limit_check('ip:' + ip_key + ':' + kind, kind)
         if limited is not None:
             return limited
     return None
@@ -481,23 +498,7 @@ def get_achievements():
     tg_id, err = _auth_required()
     if err is not None:
         return err
-
-    row = run_sync(
-        _db()
-        .prepare('SELECT attended, streak, volunteer, invited, featured FROM activity_stats WHERE tg_id = ?')
-        .bind(tg_id)
-        .first()
-    )
-    stats = {'attended': 0, 'streak': 0, 'volunteer': 0, 'invited': 0, 'featured': None}
-    if row is not None:
-        for key in ('attended', 'streak', 'volunteer', 'invited'):
-            try:
-                stats[key] = max(0, int(getattr(row, key, 0) or 0))
-            except (TypeError, ValueError):
-                pass
-        featured = getattr(row, 'featured', None)
-        stats['featured'] = str(featured) if featured is not None else None
-    return jsonify(stats)
+    return jsonify(_achievement_payload(tg_id))
 
 
 @app.post('/api/achievements/featured')
@@ -505,7 +506,6 @@ def set_featured_achievement():
     tg_id, err = _auth_required()
     if err is not None:
         return err
-
     data, body_error = _read_json_object()
     if body_error is not None:
         return body_error
@@ -513,39 +513,20 @@ def set_featured_achievement():
     if raw_id is not None and not isinstance(raw_id, str):
         return jsonify({'ok': False, 'error': 'Некорректные данные'}), 400
     achievement_id = '' if raw_id is None else raw_id.strip()
-    if len(achievement_id) > 32:
-        return jsonify({'ok': False, 'error': 'Неизвестное достижение'}), 400
-
     if achievement_id == '':
         featured = ''
     else:
-        rule = ACHIEVEMENT_RULES.get(achievement_id)
-        if rule is None:
+        if achievement_id not in ACHIEVEMENT_RULES:
             return jsonify({'ok': False, 'error': 'Неизвестное достижение'}), 400
-        stat_key, need = rule
-        row = run_sync(
-            _db()
-            .prepare('SELECT attended, streak, volunteer, invited FROM activity_stats WHERE tg_id = ?')
-            .bind(tg_id)
-            .first()
-        )
-        have = 0
-        if row is not None:
-            try:
-                have = max(0, int(getattr(row, stat_key, 0) or 0))
-            except (TypeError, ValueError):
-                have = 0
-        if have < need:
+        earned = _achievement_payload(tg_id)['earned']
+        if achievement_id not in earned:
             return jsonify({'ok': False, 'error': 'Достижение ещё не получено'}), 400
         featured = achievement_id
-
     run_sync(
         _db()
         .prepare(
-            """
-            INSERT INTO activity_stats (tg_id, featured) VALUES (?, ?)
-            ON CONFLICT(tg_id) DO UPDATE SET featured = excluded.featured
-            """
+            'INSERT INTO activity_stats (tg_id, featured) VALUES (?, ?) '
+            'ON CONFLICT(tg_id) DO UPDATE SET featured = excluded.featured'
         )
         .bind(tg_id, featured)
         .run()
@@ -624,10 +605,11 @@ def save_profile():
         return jsonify({'ok': False, 'error': 'Логин: 3–32 символа (латиница, цифры, . _ -)'}), 400
 
     existing = run_sync(
-        _db().prepare('SELECT password_hash, can_notify, consent_at FROM profiles WHERE tg_id = ?').bind(tg_id).first()
+        _db().prepare('SELECT password_hash, can_notify, consent_at, created_at FROM profiles WHERE tg_id = ?').bind(tg_id).first()
     )
     existing_hash = getattr(existing, 'password_hash', None) if existing is not None else None
     existing_consent_at = getattr(existing, 'consent_at', None) if existing is not None else None
+    existing_created_at = getattr(existing, 'created_at', None) if existing is not None else None
     if 'can_notify' in data:
         can_notify = 1 if data.get('can_notify') is True else 0
     elif existing is not None:
@@ -650,18 +632,20 @@ def save_profile():
         return jsonify({'ok': False, 'error': 'Придумайте пароль (минимум 8 символов)'}), 400
 
     course = int(values['course'])
-    consent_at = existing_consent_at or _iso_utc(_now_utc())
+    now_iso = _iso_utc(_now_utc())
+    consent_at = existing_consent_at or now_iso
+    created_at = existing_created_at or now_iso
     params = [tg_id] + [
         course if f == 'course' else values[f]
         for f in FIELDS
-    ] + [login, password_hash, can_notify, consent_at]
+    ] + [login, password_hash, can_notify, consent_at, created_at]
     try:
         run_sync(
             _db()
             .prepare(
                 """
-                INSERT INTO profiles (tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, login, password_hash, can_notify, consent_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO profiles (tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, login, password_hash, can_notify, consent_at, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(tg_id) DO UPDATE SET
                     full_name = excluded.full_name,
                     course = excluded.course,
@@ -672,7 +656,8 @@ def save_profile():
                     login = excluded.login,
                     password_hash = excluded.password_hash,
                     can_notify = excluded.can_notify,
-                    consent_at = excluded.consent_at
+                    consent_at = excluded.consent_at,
+                    created_at = excluded.created_at
                 """
             )
             .bind(*params)
@@ -690,7 +675,7 @@ def save_profile():
 
 
 EVENT_SELECT = """
-SELECT e.id, e.title, e.description, e.location, e.starts_at, e.ends_at, e.capacity, e.status,
+SELECT e.id, e.title, e.description, e.location, e.starts_at, e.ends_at, e.capacity, e.kind, e.status,
     (SELECT COUNT(*) FROM event_signups s WHERE s.event_id = e.id) AS going_count,
     EXISTS(SELECT 1 FROM event_signups s WHERE s.event_id = e.id AND s.tg_id = ?) AS i_am_going
 FROM events e
@@ -720,9 +705,36 @@ def _iso_utc(dt):
     return dt.strftime('%Y-%m-%dT%H:%M:%SZ')
 
 
+def _admin_ids():
+    raw = str(getattr(_env(), 'ADMIN_TG_IDS', '') or '')
+    ids = set()
+    for part in raw.split(','):
+        part = part.strip()
+        if part and (part.lstrip('-').isdigit()):
+            ids.add(int(part))
+    return ids
+
+
 def _is_admin(tg_id):
-    row = run_sync(_db().prepare('SELECT 1 AS ok FROM admins WHERE tg_id = ?').bind(tg_id).first())
+    return int(tg_id) in _admin_ids()
+
+
+def _is_organizer(tg_id):
+    if _is_admin(tg_id):
+        return True
+    row = run_sync(
+        _db().prepare("SELECT 1 AS ok FROM user_roles WHERE tg_id = ? AND role = 'organizer'").bind(tg_id).first()
+    )
     return row is not None
+
+
+def _roles_for(tg_id):
+    roles = []
+    if _is_admin(tg_id):
+        roles.extend(['admin', 'organizer'])
+    elif _is_organizer(tg_id):
+        roles.append('organizer')
+    return roles
 
 
 def _fetch_event(event_id, tg_id):
@@ -743,6 +755,7 @@ def _fetch_event(event_id, tg_id):
         'capacity': int(capacity) if capacity is not None else None,
         'going_count': int(getattr(row, 'going_count', 0) or 0),
         'i_am_going': bool(int(getattr(row, 'i_am_going', 0) or 0)),
+        'kind': getattr(row, 'kind', 'event') or 'event',
         'status': getattr(row, 'status', 'published') or 'published',
     }
 
@@ -751,34 +764,36 @@ def _auth_required():
     tg_id, auth_error = _current_auth()
     if tg_id is None:
         return None, _auth_error_response(auth_error)
-    limited = _rate_limit_check('tg:' + str(tg_id), getattr(g, 'rate_bucket', 'read'))
+    kind = getattr(g, 'rate_bucket', 'read')
+    limited = _rate_limit_check('tg:' + str(tg_id) + ':' + kind, kind)
     if limited is not None:
         return None, limited
     return tg_id, None
 
 
-def _admin_role(tg_id):
-    row = run_sync(_db().prepare('SELECT role FROM admins WHERE tg_id = ?').bind(tg_id).first())
-    if row is None:
-        return None
-    return str(getattr(row, 'role', 'organizer') or 'organizer')
+def _organizer_required():
+    tg_id, err = _auth_required()
+    if err is not None:
+        return None, err
+    if not _is_organizer(tg_id):
+        return None, (jsonify({'ok': False, 'error': 'Недостаточно прав'}), 403)
+    return tg_id, None
 
 
 def _admin_required():
     tg_id, err = _auth_required()
     if err is not None:
         return None, err
-    if _admin_role(tg_id) is None:
+    if not _is_admin(tg_id):
         return None, (jsonify({'ok': False, 'error': 'Недостаточно прав'}), 403)
     return tg_id, None
 
 
 def _can_manage_event(tg_id, event_id):
-    role = _admin_role(tg_id)
-    if role is None:
-        return False
-    if role in ('admin', 'superadmin'):
+    if _is_admin(tg_id):
         return True
+    if not _is_organizer(tg_id):
+        return False
     row = run_sync(
         _db().prepare('SELECT created_by FROM events WHERE id = ?').bind(event_id).first()
     )
@@ -853,6 +868,14 @@ def _parse_event_payload(data, existing=None):
                 return None, 'Число мест должно быть от 1 до 5000'
             result['capacity'] = cap_int
 
+    if not is_patch or 'kind' in data:
+        raw_kind = data.get('kind', 'event')
+        if not isinstance(raw_kind, str) or raw_kind not in EVENT_KINDS:
+            return None, 'Некорректный тип мероприятия'
+        result['kind'] = raw_kind
+    elif not is_patch:
+        result['kind'] = 'event'
+
     starts_final = result.get('starts_at') if 'starts_at' in result else existing.get('starts_at')
     ends_final = result.get('ends_at') if 'ends_at' in result else existing.get('ends_at')
     if ends_final and starts_final and ends_final <= starts_final:
@@ -865,7 +888,8 @@ def api_me():
     tg_id, err = _auth_required()
     if err is not None:
         return err
-    result = {'is_admin': _is_admin(tg_id), 'profile_exists': False, 'can_notify': False}
+    roles = _roles_for(tg_id)
+    result = {'is_admin': _is_admin(tg_id), 'roles': roles, 'profile_exists': False, 'can_notify': False}
     row = run_sync(
         _db()
         .prepare(
@@ -940,7 +964,7 @@ def export_me():
         'achievements': stats,
         'signups': signups,
         'is_admin': _is_admin(tg_id),
-        'admin_role': _admin_role(tg_id),
+        'roles': _roles_for(tg_id),
     })
 
 
@@ -1029,6 +1053,7 @@ def list_events():
             'going_count': int(getattr(row, 'going_count', 0) or 0),
             'i_am_going': bool(int(getattr(row, 'i_am_going', 0) or 0)),
             'status': getattr(row, 'status', 'published') or 'published',
+            'kind': getattr(row, 'kind', 'event') or 'event',
         })
     return jsonify({'ok': True, 'events': items})
 
@@ -1133,7 +1158,7 @@ def cancel_signup(event_id):
 
 @app.post('/api/admin/events')
 def admin_create_event():
-    tg_id, err = _admin_required()
+    tg_id, err = _organizer_required()
     if err is not None:
         return err
     data, body_error = _read_json_object()
@@ -1146,8 +1171,8 @@ def admin_create_event():
         _db()
         .prepare(
             """
-            INSERT INTO events (title, description, location, starts_at, ends_at, capacity, status, created_by, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, 'published', ?, ?)
+            INSERT INTO events (title, description, location, starts_at, ends_at, capacity, kind, status, created_by, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'published', ?, ?)
             RETURNING id
             """
         )
@@ -1158,6 +1183,7 @@ def admin_create_event():
             payload['starts_at'],
             payload['ends_at'],
             payload['capacity'],
+            payload.get('kind', 'event'),
             tg_id,
             _iso_utc(_now_utc()),
         )
@@ -1170,7 +1196,7 @@ def admin_create_event():
 
 @app.patch('/api/admin/events/<int:event_id>')
 def admin_update_event(event_id):
-    tg_id, err = _admin_required()
+    tg_id, err = _organizer_required()
     if err is not None:
         return err
     existing = _fetch_event(event_id, tg_id)
@@ -1182,7 +1208,7 @@ def admin_update_event(event_id):
     payload, error = _parse_event_payload(data, existing=existing)
     if error:
         return jsonify({'ok': False, 'error': error}), 400
-    fields = [key for key in ('title', 'description', 'location', 'starts_at', 'ends_at', 'capacity') if key in payload]
+    fields = [key for key in ('title', 'description', 'location', 'starts_at', 'ends_at', 'capacity', 'kind') if key in payload]
     if fields:
         assignments = ', '.join(f'{key} = ?' for key in fields)
         params = [payload[key] for key in fields] + [event_id]
@@ -1193,7 +1219,7 @@ def admin_update_event(event_id):
 
 @app.post('/api/admin/events/<int:event_id>/cancel')
 def admin_cancel_event(event_id):
-    tg_id, err = _admin_required()
+    tg_id, err = _organizer_required()
     if err is not None:
         return err
     existing = _fetch_event(event_id, tg_id)
@@ -1206,7 +1232,7 @@ def admin_cancel_event(event_id):
 
 @app.get('/api/admin/events/<int:event_id>/signups')
 def admin_event_signups(event_id):
-    tg_id, err = _admin_required()
+    tg_id, err = _organizer_required()
     if err is not None:
         return err
     existing = _fetch_event(event_id, tg_id)
@@ -1235,9 +1261,913 @@ def admin_event_signups(event_id):
             'full_name': getattr(row, 'full_name', None),
             'group_name': getattr(row, 'group_name', None),
             'course': int(course) if course is not None else None,
-            'phone': getattr(row, 'phone', None),
+            'phone': _mask_phone(getattr(row, 'phone', None)),
         })
     return jsonify({'ok': True, 'event_id': event_id, 'signups': signups})
+
+
+def _mask_phone(raw):
+    digits = re.sub(r'\D', '', str(raw or ''))
+    if len(digits) == 12 and digits.startswith('375'):
+        return '+375 (***) ***-**-' + digits[-2:]
+    return '***'
+
+
+def _b64url_encode(data):
+    return base64.urlsafe_b64encode(data).decode('ascii').rstrip('=')
+
+
+def _b64url_decode(text):
+    padding = '=' * ((4 - len(text) % 4) % 4)
+    return base64.urlsafe_b64decode((text + padding).encode('ascii'))
+
+
+def _qr_secret():
+    return str(getattr(_env(), 'QR_SECRET', '') or '')
+
+
+def _make_qr_token(tg_id):
+    secret = _qr_secret()
+    if not secret:
+        return None, None
+    now = int(time.time())
+    exp = now + QR_TTL
+    payload = {'v': 1, 'tg_id': int(tg_id), 'iat': now, 'exp': exp, 'jti': secrets.token_urlsafe(16)}
+    encoded = _b64url_encode(json.dumps(payload, separators=(',', ':'), sort_keys=True).encode('utf-8'))
+    signing_input = 'brsm1.' + encoded
+    signature = hmac.new(secret.encode('utf-8'), signing_input.encode('ascii'), hashlib.sha256).hexdigest()
+    expires_at = datetime.fromtimestamp(exp, tz=timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    return signing_input + '.' + signature, expires_at
+
+
+def _verify_qr_token(token):
+    secret = _qr_secret()
+    if not secret or not isinstance(token, str):
+        return None, 'qr_invalid'
+    parts = token.strip().split('.')
+    if len(parts) != 3 or parts[0] != 'brsm1':
+        return None, 'qr_invalid'
+    signing_input = parts[0] + '.' + parts[1]
+    expected = hmac.new(secret.encode('utf-8'), signing_input.encode('ascii'), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, parts[2]):
+        return None, 'qr_invalid'
+    try:
+        payload = json.loads(_b64url_decode(parts[1]).decode('utf-8'))
+    except Exception:
+        return None, 'qr_invalid'
+    if not isinstance(payload, dict) or payload.get('v') != 1:
+        return None, 'qr_invalid'
+    tg_id = payload.get('tg_id')
+    iat = payload.get('iat')
+    exp = payload.get('exp')
+    jti = payload.get('jti')
+    if isinstance(tg_id, bool) or not isinstance(tg_id, int):
+        return None, 'qr_invalid'
+    if isinstance(iat, bool) or not isinstance(iat, int) or isinstance(exp, bool) or not isinstance(exp, int):
+        return None, 'qr_invalid'
+    if not isinstance(jti, str) or not 8 <= len(jti) <= 64:
+        return None, 'qr_invalid'
+    now = int(time.time())
+    if exp <= now or iat > exp:
+        return None, 'qr_expired'
+    return payload, None
+
+
+def _compute_stats(tg_id):
+    db = _db()
+    attended_row = run_sync(
+        db.prepare('SELECT COUNT(*) AS c FROM attendance WHERE tg_id = ?').bind(tg_id).first()
+    )
+    attended = int(getattr(attended_row, 'c', 0) or 0)
+    volunteer_row = run_sync(
+        db.prepare(
+            "SELECT COUNT(*) AS c FROM attendance a JOIN events e ON e.id = a.event_id "
+            "WHERE a.tg_id = ? AND e.kind = 'volunteer'"
+        )
+        .bind(tg_id)
+        .first()
+    )
+    volunteer = int(getattr(volunteer_row, 'c', 0) or 0)
+    now_iso = _iso_utc(_now_utc())
+    res = run_sync(
+        db.prepare(
+            "SELECT e.id, EXISTS(SELECT 1 FROM attendance a WHERE a.event_id = e.id AND a.tg_id = ?) AS attended "
+            "FROM events e JOIN event_signups s ON s.event_id = e.id AND s.tg_id = ? "
+            "WHERE ((e.ends_at IS NOT NULL AND e.ends_at < ?) OR (e.ends_at IS NULL AND e.starts_at < ?)) "
+            "ORDER BY e.starts_at DESC"
+        )
+        .bind(tg_id, tg_id, now_iso, now_iso)
+        .all()
+    )
+    rows = getattr(res, 'results', res) or []
+    streak = 0
+    for row in rows:
+        if int(getattr(row, 'attended', 0) or 0):
+            streak += 1
+        else:
+            break
+    return {'attended': attended, 'streak': streak, 'volunteer': volunteer, 'invited': 0}
+
+
+def _sync_achievements(tg_id, notify=False):
+    stats = _compute_stats(tg_id)
+    db = _db()
+    rows = run_sync(db.prepare('SELECT code FROM user_achievements WHERE tg_id = ?').bind(tg_id).all())
+    existing = {getattr(row, 'code', '') for row in (getattr(rows, 'results', rows) or [])}
+    new_codes = []
+    now_iso = _iso_utc(_now_utc())
+    for code, (stat_key, need) in ACHIEVEMENT_RULES.items():
+        if stats.get(stat_key, 0) >= need and code not in existing:
+            run_sync(
+                db.prepare(
+                    'INSERT OR IGNORE INTO user_achievements (tg_id, code, unlocked_at, seen) VALUES (?, ?, ?, 0)'
+                )
+                .bind(tg_id, code, now_iso)
+                .run()
+            )
+            new_codes.append(code)
+            if notify:
+                _notify_achievement(tg_id, code)
+    return new_codes
+
+
+def _notify_achievement(tg_id, code):
+    token = str(getattr(_env(), 'BOT_TOKEN', '') or '')
+    if not token:
+        return
+    try:
+        profile = run_sync(_db().prepare('SELECT can_notify FROM profiles WHERE tg_id = ?').bind(tg_id).first())
+        if profile is None or not bool(getattr(profile, 'can_notify', 0)):
+            return
+        title = ACHIEVEMENT_TITLES.get(code, code)
+        base_url = str(getattr(_env(), 'BOT_API_BASE', '') or '')
+        run_sync(_send_telegram_message(token, tg_id, f'Вы получили медаль «{title}»', base_url or None))
+    except Exception:
+        _log.warning('Achievement notification failed')
+
+
+def _achievement_payload(tg_id):
+    stats = _compute_stats(tg_id)
+    new_codes = _sync_achievements(tg_id, notify=False)
+    rows = run_sync(
+        _db()
+        .prepare('SELECT code, unlocked_at, seen FROM user_achievements WHERE tg_id = ? ORDER BY unlocked_at ASC')
+        .bind(tg_id)
+        .all()
+    )
+    items = getattr(rows, 'results', rows) or []
+    achievements = [
+        {
+            'code': getattr(row, 'code', ''),
+            'unlocked_at': getattr(row, 'unlocked_at', None),
+            'seen': bool(getattr(row, 'seen', 0)),
+        }
+        for row in items
+    ]
+    earned = [item['code'] for item in achievements]
+    new_unseen = [item['code'] for item in achievements if not item['seen']]
+    featured_row = run_sync(
+        _db().prepare('SELECT featured FROM activity_stats WHERE tg_id = ?').bind(tg_id).first()
+    )
+    featured = getattr(featured_row, 'featured', None) if featured_row is not None else None
+    result = dict(stats)
+    result['featured'] = str(featured) if featured is not None else None
+    result['earned'] = earned
+    result['achievements'] = achievements
+    result['new_achievements'] = new_unseen
+    result['newly_unlocked'] = new_codes
+    return result
+
+
+def _event_active_window(event, now):
+    starts = _parse_utc(event.get('starts_at'))
+    if starts is None:
+        return False
+    ends = _parse_utc(event.get('ends_at')) if event.get('ends_at') else starts
+    if ends is None:
+        ends = starts
+    return starts - timedelta(hours=2) <= now <= ends + timedelta(hours=2)
+
+
+@app.get('/api/me/qr')
+def my_qr():
+    tg_id, err = _auth_required()
+    if err is not None:
+        return err
+    limited = _rate_limit_check('qr:' + str(tg_id), 'qr')
+    if limited is not None:
+        return limited
+    if not _qr_secret():
+        return jsonify({'ok': False, 'error': 'QR временно недоступен'}), 503
+    token, expires_at = _make_qr_token(tg_id)
+    return jsonify({'ok': True, 'token': token, 'expires_at': expires_at})
+
+
+@app.get('/api/me/stats')
+def my_stats():
+    tg_id, err = _auth_required()
+    if err is not None:
+        return err
+    return jsonify(_achievement_payload(tg_id))
+
+
+@app.post('/api/me/achievements/seen')
+def mark_achievements_seen():
+    tg_id, err = _auth_required()
+    if err is not None:
+        return err
+    run_sync(_db().prepare('UPDATE user_achievements SET seen = 1 WHERE tg_id = ?').bind(tg_id).run())
+    return jsonify({'ok': True})
+
+
+@app.get('/api/organizer/events/active')
+def organizer_active_events():
+    tg_id, err = _organizer_required()
+    if err is not None:
+        return err
+    now = _now_utc()
+    plus = _iso_utc(now + timedelta(hours=2))
+    minus = _iso_utc(now - timedelta(hours=2))
+    db = _db()
+    if _is_admin(tg_id):
+        stmt = db.prepare(
+            EVENT_SELECT
+            + " WHERE e.status = 'published' AND e.starts_at <= ? AND COALESCE(e.ends_at, e.starts_at) >= ? ORDER BY e.starts_at ASC"
+        ).bind(tg_id, plus, minus)
+    else:
+        stmt = db.prepare(
+            EVENT_SELECT
+            + " WHERE e.status = 'published' AND e.created_by = ? AND e.starts_at <= ? AND COALESCE(e.ends_at, e.starts_at) >= ? ORDER BY e.starts_at ASC"
+        ).bind(tg_id, tg_id, plus, minus)
+    res = run_sync(stmt.all())
+    rows = getattr(res, 'results', res) or []
+    events = []
+    for row in rows:
+        capacity = getattr(row, 'capacity', None)
+        events.append({
+            'id': int(getattr(row, 'id', 0)),
+            'title': getattr(row, 'title', '') or '',
+            'location': getattr(row, 'location', '') or '',
+            'starts_at': getattr(row, 'starts_at', '') or '',
+            'ends_at': getattr(row, 'ends_at', None) or None,
+            'kind': getattr(row, 'kind', 'event') or 'event',
+            'status': getattr(row, 'status', 'published') or 'published',
+            'capacity': int(capacity) if capacity is not None else None,
+            'going_count': int(getattr(row, 'going_count', 0) or 0),
+        })
+    return jsonify({'ok': True, 'events': events})
+
+
+@app.post('/api/organizer/checkin')
+def organizer_checkin():
+    actor, err = _organizer_required()
+    if err is not None:
+        return err
+    data, body_error = _read_json_object()
+    if body_error is not None:
+        return body_error
+    raw_event = data.get('event_id')
+    if isinstance(raw_event, bool) or not isinstance(raw_event, (int, str)) or not str(raw_event).isdigit():
+        return jsonify({'ok': False, 'error': 'Некорректное мероприятие', 'code': 'invalid_input'}), 400
+    event_id = int(raw_event)
+    token = data.get('token')
+    ticket_number = data.get('ticket_number')
+    walk_in = data.get('walk_in', False)
+    if not isinstance(walk_in, bool):
+        return jsonify({'ok': False, 'error': 'Некорректные данные', 'code': 'invalid_input'}), 400
+    if token is not None and not isinstance(token, str):
+        return jsonify({'ok': False, 'error': 'Некорректный QR', 'code': 'qr_invalid'}), 400
+    if ticket_number is not None and not isinstance(ticket_number, str):
+        return jsonify({'ok': False, 'error': 'Некорректный номер билета', 'code': 'invalid_input'}), 400
+    has_token = bool(token)
+    has_ticket = bool(ticket_number)
+    if has_token == has_ticket:
+        return jsonify({'ok': False, 'error': 'Передайте QR или номер билета', 'code': 'invalid_input'}), 400
+    event = _fetch_event(event_id, actor)
+    if event is None or not _can_manage_event(actor, event_id):
+        return jsonify({'ok': False, 'error': 'Мероприятие не найдено', 'code': 'event_not_found'}), 404
+    if event['status'] == 'cancelled':
+        return jsonify({'ok': False, 'error': 'Мероприятие отменено', 'code': 'event_cancelled'}), 409
+    now = _now_utc()
+    if not _event_active_window(event, now):
+        return jsonify({'ok': False, 'error': 'Отметка недоступна вне окна мероприятия', 'code': 'outside_window'}), 409
+    student_tg = None
+    jti = None
+    nonce_exp = None
+    source = 'qr' if has_token else 'manual'
+    if has_token:
+        payload, qr_error = _verify_qr_token(token)
+        if qr_error == 'qr_expired':
+            return jsonify({'ok': False, 'error': 'QR устарел, попросите обновить', 'code': 'qr_expired'}), 409
+        if qr_error or payload is None:
+            return jsonify({'ok': False, 'error': 'Это не билет БРСМ', 'code': 'qr_invalid'}), 400
+        student_tg = payload['tg_id']
+        jti = payload['jti']
+        nonce_exp = int(payload['exp'])
+        profile_row = run_sync(_db().prepare('SELECT * FROM profiles WHERE tg_id = ?').bind(student_tg).first())
+    else:
+        number = ticket_number.strip()
+        if not re.fullmatch(r'\d{6}', number):
+            return jsonify({'ok': False, 'error': 'Введите 6 цифр номера билета', 'code': 'invalid_input'}), 400
+        profile_row = run_sync(
+            _db().prepare('SELECT * FROM profiles WHERE brsm_ticket = ?').bind(number).first()
+        )
+        if profile_row is not None:
+            student_tg = int(getattr(profile_row, 'tg_id'))
+    if profile_row is None or student_tg is None:
+        return jsonify({'ok': False, 'error': 'Билет не найден', 'code': 'ticket_not_found'}), 404
+    student = {
+        'tg_id': student_tg,
+        'full_name': getattr(profile_row, 'full_name', '') or '',
+        'group_name': getattr(profile_row, 'group_name', '') or '',
+        'course': int(getattr(profile_row, 'course', 0) or 0),
+    }
+    db = _db()
+    existing = run_sync(
+        db.prepare('SELECT checked_at FROM attendance WHERE event_id = ? AND tg_id = ?')
+        .bind(event_id, student_tg)
+        .first()
+    )
+    if existing is not None:
+        return jsonify({
+            'ok': True,
+            'status': 'already_checked',
+            'checked_at': getattr(existing, 'checked_at', None),
+            'student': student,
+        })
+    signup = run_sync(
+        db.prepare('SELECT 1 AS ok FROM event_signups WHERE event_id = ? AND tg_id = ?')
+        .bind(event_id, student_tg)
+        .first()
+    )
+    is_signed = signup is not None
+    if not is_signed and not walk_in:
+        return jsonify({'ok': True, 'status': 'not_registered', 'student': student})
+    if has_token:
+        run_sync(db.prepare('DELETE FROM qr_nonces WHERE exp < ?').bind(int(time.time())).run())
+        used = run_sync(db.prepare('SELECT 1 AS ok FROM qr_nonces WHERE jti = ?').bind(jti).first())
+        if used is not None:
+            return jsonify({'ok': False, 'error': 'QR уже использован', 'code': 'qr_used'}), 409
+        run_sync(
+            db.prepare('INSERT OR IGNORE INTO qr_nonces (jti, exp) VALUES (?, ?)').bind(jti, nonce_exp).run()
+        )
+    method = source if is_signed else 'walk_in'
+    checked_at = _iso_utc(now)
+    run_sync(
+        db.prepare(
+            'INSERT OR IGNORE INTO attendance (event_id, tg_id, checked_at, checked_by, method) VALUES (?, ?, ?, ?, ?)'
+        )
+        .bind(event_id, student_tg, checked_at, actor, method)
+        .run()
+    )
+    saved = run_sync(
+        db.prepare('SELECT checked_at, method FROM attendance WHERE event_id = ? AND tg_id = ?')
+        .bind(event_id, student_tg)
+        .first()
+    )
+    _audit(actor, 'attendance.checkin', 'event', f'{event_id}:{student_tg}')
+    new_codes = _sync_achievements(student_tg, notify=True)
+    return jsonify({
+        'ok': True,
+        'status': 'checked_in',
+        'method': getattr(saved, 'method', method) if saved is not None else method,
+        'checked_at': getattr(saved, 'checked_at', checked_at) if saved is not None else checked_at,
+        'student': student,
+        'new_achievements': new_codes,
+    })
+
+
+@app.post('/api/organizer/checkin/undo')
+def organizer_checkin_undo():
+    actor, err = _organizer_required()
+    if err is not None:
+        return err
+    data, body_error = _read_json_object()
+    if body_error is not None:
+        return body_error
+    try:
+        event_id = int(data.get('event_id'))
+        tg_id = int(data.get('tg_id'))
+    except (TypeError, ValueError):
+        return jsonify({'ok': False, 'error': 'Некорректные данные'}), 400
+    db = _db()
+    row = run_sync(
+        db.prepare('SELECT checked_at, checked_by FROM attendance WHERE event_id = ? AND tg_id = ?')
+        .bind(event_id, tg_id)
+        .first()
+    )
+    if row is None:
+        return jsonify({'ok': False, 'error': 'Отметка не найдена', 'code': 'attendance_not_found'}), 404
+    if not _is_admin(actor):
+        if int(getattr(row, 'checked_by', 0) or 0) != actor:
+            return jsonify({'ok': False, 'error': 'Недостаточно прав', 'code': 'forbidden'}), 403
+        checked_dt = _parse_utc(getattr(row, 'checked_at', ''))
+        if checked_dt is None or _now_utc() - checked_dt > timedelta(minutes=10):
+            return jsonify({'ok': False, 'error': 'Отменить отметку можно в течение 10 минут', 'code': 'undo_expired'}), 409
+    run_sync(db.prepare('DELETE FROM attendance WHERE event_id = ? AND tg_id = ?').bind(event_id, tg_id).run())
+    _audit(actor, 'attendance.undo', 'event', f'{event_id}:{tg_id}')
+    return jsonify({'ok': True})
+
+
+@app.get('/api/organizer/events/<int:event_id>/attendance')
+def organizer_attendance(event_id):
+    actor, err = _organizer_required()
+    if err is not None:
+        return err
+    event = _fetch_event(event_id, actor)
+    if event is None or not _can_manage_event(actor, event_id):
+        return jsonify({'ok': False, 'error': 'Мероприятие не найдено'}), 404
+    db = _db()
+    res = run_sync(
+        db.prepare(
+            "SELECT a.tg_id, a.checked_at, a.checked_by, a.method, p.full_name, p.group_name, p.course, p.phone "
+            "FROM attendance a LEFT JOIN profiles p ON p.tg_id = a.tg_id "
+            "WHERE a.event_id = ? ORDER BY a.checked_at DESC"
+        )
+        .bind(event_id)
+        .all()
+    )
+    rows = getattr(res, 'results', res) or []
+    items = []
+    for row in rows:
+        course = getattr(row, 'course', None)
+        items.append({
+            'tg_id': int(getattr(row, 'tg_id', 0) or 0),
+            'full_name': getattr(row, 'full_name', None),
+            'group_name': getattr(row, 'group_name', None),
+            'course': int(course) if course is not None else None,
+            'phone': _mask_phone(getattr(row, 'phone', None)),
+            'checked_at': getattr(row, 'checked_at', None),
+            'checked_by': int(getattr(row, 'checked_by', 0) or 0),
+            'method': getattr(row, 'method', 'qr'),
+        })
+    going = run_sync(
+        db.prepare('SELECT COUNT(*) AS c FROM event_signups WHERE event_id = ?').bind(event_id).first()
+    )
+    walk_ins = run_sync(
+        db.prepare(
+            'SELECT COUNT(*) AS c FROM attendance a WHERE a.event_id = ? '
+            'AND NOT EXISTS (SELECT 1 FROM event_signups s WHERE s.event_id = a.event_id AND s.tg_id = a.tg_id)'
+        )
+        .bind(event_id)
+        .first()
+    )
+    _audit(actor, 'attendance.view', 'event', event_id)
+    return jsonify({
+        'ok': True,
+        'event_id': event_id,
+        'going_count': int(getattr(going, 'c', 0) or 0),
+        'checked_count': len(items),
+        'walk_in_count': int(getattr(walk_ins, 'c', 0) or 0),
+        'attendance': items,
+    })
+
+
+async def _send_telegram_document(token, chat_id, filename, content, base_url=None):
+    from workers import fetch as workers_fetch
+
+    base = (base_url or 'https://api.telegram.org').rstrip('/')
+    boundary = '----BRSM' + secrets.token_hex(8)
+    body = b''
+    body += ('--' + boundary + '\r\nContent-Disposition: form-data; name="chat_id"\r\n\r\n' + str(chat_id) + '\r\n').encode('utf-8')
+    body += ('--' + boundary + '\r\nContent-Disposition: form-data; name="document"; filename="' + filename + '"\r\nContent-Type: text/csv\r\n\r\n').encode('utf-8')
+    body += content
+    body += ('\r\n--' + boundary + '--\r\n').encode('utf-8')
+    response = await workers_fetch(
+        f'{base}/bot{token}/sendDocument',
+        method='POST',
+        headers={'Content-Type': 'multipart/form-data; boundary=' + boundary},
+        body=body,
+    )
+    try:
+        status = int(getattr(response, 'status', 0) or 0)
+    except (TypeError, ValueError):
+        status = 0
+    payload = {}
+    try:
+        raw = await response.text()
+        if isinstance(raw, bytes):
+            raw = raw.decode('utf-8', 'replace')
+        parsed = json.loads(raw)
+        if isinstance(parsed, dict):
+            payload = parsed
+    except Exception:
+        payload = {}
+    return status, payload
+
+
+def _csv_bytes(rows):
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator='\r\n')
+    for row in rows:
+        writer.writerow(row)
+    return ('\ufeff' + buffer.getvalue()).encode('utf-8')
+
+
+@app.get('/api/admin/users')
+def admin_users():
+    actor, err = _admin_required()
+    if err is not None:
+        return err
+    q = (request.args.get('q') or '').strip()[:100]
+    try:
+        page = max(1, int(request.args.get('page') or 1))
+        limit = max(1, min(50, int(request.args.get('limit') or 20)))
+    except ValueError:
+        return jsonify({'ok': False, 'error': 'Некорректные параметры'}), 400
+    digits = re.sub(r'\D', '', q)
+    like = '%' + q + '%'
+    digit_like = '%' + digits + '%' if digits else like
+    db = _db()
+    where = (
+        'WHERE (? = \'\' OR full_name LIKE ? OR brsm_ticket LIKE ? OR group_name LIKE ? OR phone LIKE ? OR login LIKE ?)'
+    )
+    params = [q, like, like, like, digit_like, like]
+    total_row = run_sync(db.prepare('SELECT COUNT(*) AS c FROM profiles ' + where).bind(*params).first())
+    total = int(getattr(total_row, 'c', 0) or 0)
+    offset = (page - 1) * limit
+    res = run_sync(
+        db.prepare('SELECT * FROM profiles ' + where + ' ORDER BY full_name ASC LIMIT ? OFFSET ?')
+        .bind(*(params + [limit, offset]))
+        .all()
+    )
+    rows = getattr(res, 'results', res) or []
+    users = []
+    for row in rows:
+        tg_id = int(getattr(row, 'tg_id'))
+        users.append({
+            'tg_id': tg_id,
+            'full_name': getattr(row, 'full_name', ''),
+            'course': getattr(row, 'course', None),
+            'faculty': getattr(row, 'faculty', ''),
+            'group_name': getattr(row, 'group_name', ''),
+            'brsm_ticket': getattr(row, 'brsm_ticket', ''),
+            'phone': _mask_phone(getattr(row, 'phone', '')),
+            'login': getattr(row, 'login', None),
+            'roles': _roles_for(tg_id),
+        })
+    _audit(actor, 'users.view', 'users', q or 'all')
+    return jsonify({'ok': True, 'users': users, 'total': total, 'page': page, 'limit': limit})
+
+
+@app.get('/api/admin/users/<int:user_id>')
+def admin_user_detail(user_id):
+    actor, err = _admin_required()
+    if err is not None:
+        return err
+    db = _db()
+    row = run_sync(db.prepare('SELECT * FROM profiles WHERE tg_id = ?').bind(user_id).first())
+    profile = None
+    if row is not None:
+        profile = {field: getattr(row, field, None) for field in FIELDS}
+        profile['login'] = getattr(row, 'login', None)
+        profile['has_password'] = bool(getattr(row, 'password_hash', None))
+        profile['can_notify'] = bool(getattr(row, 'can_notify', 0))
+        profile['consent_at'] = getattr(row, 'consent_at', None)
+        profile['created_at'] = getattr(row, 'created_at', None)
+    attended_row = run_sync(db.prepare('SELECT COUNT(*) AS c FROM attendance WHERE tg_id = ?').bind(user_id).first())
+    signups_res = run_sync(
+        db.prepare(
+            'SELECT s.event_id, s.created_at, e.title, e.starts_at FROM event_signups s '
+            'LEFT JOIN events e ON e.id = s.event_id WHERE s.tg_id = ? ORDER BY s.created_at DESC'
+        )
+        .bind(user_id)
+        .all()
+    )
+    signups = [
+        {
+            'event_id': int(getattr(item, 'event_id', 0) or 0),
+            'title': getattr(item, 'title', None),
+            'starts_at': getattr(item, 'starts_at', None),
+            'created_at': getattr(item, 'created_at', None),
+        }
+        for item in (getattr(signups_res, 'results', signups_res) or [])
+    ]
+    if profile is None:
+        return jsonify({'ok': False, 'error': 'Пользователь не найден'}), 404
+    _audit(actor, 'user.view', 'user', user_id)
+    return jsonify({
+        'ok': True,
+        'user': {
+            'tg_id': user_id,
+            'profile': profile,
+            'roles': _roles_for(user_id),
+            'attended': int(getattr(attended_row, 'c', 0) or 0),
+            'signups': signups,
+        },
+    })
+
+
+@app.get('/api/admin/organizers')
+def admin_organizers():
+    actor, err = _admin_required()
+    if err is not None:
+        return err
+    res = run_sync(
+        _db()
+        .prepare(
+            'SELECT r.tg_id, r.granted_by, r.granted_at, p.full_name, p.group_name, p.course, p.phone '
+            'FROM user_roles r LEFT JOIN profiles p ON p.tg_id = r.tg_id '
+            "WHERE r.role = 'organizer' ORDER BY r.granted_at DESC"
+        )
+        .all()
+    )
+    items = []
+    for row in (getattr(res, 'results', res) or []):
+        tg_id = int(getattr(row, 'tg_id'))
+        items.append({
+            'tg_id': tg_id,
+            'full_name': getattr(row, 'full_name', None),
+            'group_name': getattr(row, 'group_name', None),
+            'course': getattr(row, 'course', None),
+            'phone': _mask_phone(getattr(row, 'phone', None)),
+            'granted_by': getattr(row, 'granted_by', None),
+            'granted_at': getattr(row, 'granted_at', None),
+            'roles': _roles_for(tg_id),
+        })
+    return jsonify({'ok': True, 'organizers': items})
+
+
+@app.post('/api/admin/organizers')
+def admin_grant_organizer():
+    actor, err = _admin_required()
+    if err is not None:
+        return err
+    data, body_error = _read_json_object()
+    if body_error is not None:
+        return body_error
+    raw_tg = data.get('tg_id')
+    if isinstance(raw_tg, bool) or not isinstance(raw_tg, (int, str)) or not str(raw_tg).isdigit():
+        return jsonify({'ok': False, 'error': 'Некорректный Telegram ID'}), 400
+    target = int(raw_tg)
+    if _is_admin(target):
+        return jsonify({'ok': False, 'error': 'Администратор всегда имеет права организатора'}), 400
+    db = _db()
+    profile = run_sync(db.prepare('SELECT 1 AS ok FROM profiles WHERE tg_id = ?').bind(target).first())
+    if profile is None:
+        return jsonify({'ok': False, 'error': 'Пользователь не найден'}), 404
+    now_iso = _iso_utc(_now_utc())
+    run_sync(
+        db.prepare(
+            "INSERT INTO user_roles (tg_id, role, granted_by, granted_at) VALUES (?, 'organizer', ?, ?) "
+            "ON CONFLICT(tg_id) DO UPDATE SET role = 'organizer', granted_by = excluded.granted_by, granted_at = excluded.granted_at"
+        )
+        .bind(target, actor, now_iso)
+        .run()
+    )
+    _audit(actor, 'role.grant', 'user', target)
+    return jsonify({'ok': True, 'roles': _roles_for(target)})
+
+
+@app.delete('/api/admin/organizers/<int:user_id>')
+def admin_revoke_organizer(user_id):
+    actor, err = _admin_required()
+    if err is not None:
+        return err
+    if _is_admin(user_id):
+        return jsonify({'ok': False, 'error': 'Нельзя снять права организатора с администратора'}), 400
+    db = _db()
+    row = run_sync(db.prepare('SELECT 1 AS ok FROM user_roles WHERE tg_id = ?').bind(user_id).first())
+    if row is None:
+        return jsonify({'ok': False, 'error': 'Организатор не найден'}), 404
+    run_sync(db.prepare('DELETE FROM user_roles WHERE tg_id = ?').bind(user_id).run())
+    _audit(actor, 'role.revoke', 'user', user_id)
+    return jsonify({'ok': True, 'roles': _roles_for(user_id)})
+
+
+@app.get('/api/admin/events')
+def admin_events_list():
+    actor, err = _admin_required()
+    if err is not None:
+        return err
+    res = run_sync(_db().prepare(EVENT_SELECT + ' ORDER BY e.starts_at DESC').bind(actor).all())
+    rows = getattr(res, 'results', res) or []
+    events = []
+    for row in rows:
+        capacity = getattr(row, 'capacity', None)
+        ends_at = getattr(row, 'ends_at', None)
+        events.append({
+            'id': int(getattr(row, 'id', 0)),
+            'title': getattr(row, 'title', '') or '',
+            'description': getattr(row, 'description', '') or '',
+            'location': getattr(row, 'location', '') or '',
+            'starts_at': getattr(row, 'starts_at', '') or '',
+            'ends_at': ends_at if ends_at else None,
+            'capacity': int(capacity) if capacity is not None else None,
+            'going_count': int(getattr(row, 'going_count', 0) or 0),
+            'i_am_going': bool(int(getattr(row, 'i_am_going', 0) or 0)),
+            'kind': getattr(row, 'kind', 'event') or 'event',
+            'status': getattr(row, 'status', 'published') or 'published',
+        })
+    return jsonify({'ok': True, 'events': events})
+
+
+@app.get('/api/admin/stats')
+def admin_stats():
+    actor, err = _admin_required()
+    if err is not None:
+        return err
+    db = _db()
+    students = run_sync(db.prepare('SELECT COUNT(*) AS c FROM profiles').bind().first())
+    by_day = run_sync(
+        db.prepare(
+            "SELECT substr(COALESCE(created_at, consent_at), 1, 10) AS day, COUNT(*) AS c FROM profiles "
+            "WHERE COALESCE(created_at, consent_at) IS NOT NULL GROUP BY day ORDER BY day DESC LIMIT 30"
+        ).all()
+    )
+    by_faculty = run_sync(
+        db.prepare('SELECT faculty, COUNT(*) AS c FROM profiles GROUP BY faculty ORDER BY c DESC').all()
+    )
+    by_course = run_sync(
+        db.prepare('SELECT course, COUNT(*) AS c FROM profiles GROUP BY course ORDER BY course ASC').all()
+    )
+    attendance_res = run_sync(
+        db.prepare(
+            "SELECT e.id, e.title, e.starts_at, e.capacity, "
+            "(SELECT COUNT(*) FROM event_signups s WHERE s.event_id = e.id) AS going, "
+            "(SELECT COUNT(*) FROM attendance a WHERE a.event_id = e.id) AS attended "
+            "FROM events e ORDER BY e.starts_at DESC LIMIT 50"
+        ).all()
+    )
+    top_res = run_sync(
+        db.prepare(
+            "SELECT a.tg_id, p.full_name, p.group_name, COUNT(*) AS c FROM attendance a "
+            "JOIN profiles p ON p.tg_id = a.tg_id GROUP BY a.tg_id ORDER BY c DESC LIMIT 10"
+        ).all()
+    )
+    def rows_of(res):
+        return getattr(res, 'results', res) or []
+    return jsonify({
+        'ok': True,
+        'registered_students': int(getattr(students, 'c', 0) or 0),
+        'registrations_by_day': [
+            {'day': getattr(x, 'day', ''), 'count': int(getattr(x, 'c', 0) or 0)} for x in rows_of(by_day)
+        ],
+        'faculties': [
+            {'faculty': getattr(x, 'faculty', ''), 'count': int(getattr(x, 'c', 0) or 0)} for x in rows_of(by_faculty)
+        ],
+        'courses': [
+            {'course': getattr(x, 'course', None), 'count': int(getattr(x, 'c', 0) or 0)} for x in rows_of(by_course)
+        ],
+        'attendance_by_event': [
+            {
+                'event_id': int(getattr(x, 'id', 0) or 0),
+                'title': getattr(x, 'title', ''),
+                'starts_at': getattr(x, 'starts_at', ''),
+                'going': int(getattr(x, 'going', 0) or 0),
+                'attended': int(getattr(x, 'attended', 0) or 0),
+            }
+            for x in rows_of(attendance_res)
+        ],
+        'top_active': [
+            {
+                'tg_id': int(getattr(x, 'tg_id', 0) or 0),
+                'full_name': getattr(x, 'full_name', ''),
+                'group_name': getattr(x, 'group_name', ''),
+                'attended': int(getattr(x, 'c', 0) or 0),
+            }
+            for x in rows_of(top_res)
+        ],
+    })
+
+
+@app.get('/api/admin/audit')
+def admin_audit_list():
+    actor, err = _admin_required()
+    if err is not None:
+        return err
+    action = (request.args.get('action') or '').strip()[:80]
+    db = _db()
+    if action:
+        res = run_sync(
+            db.prepare(
+                'SELECT id, actor_tg_id, action, object_type, object_id, created_at FROM admin_audit '
+                'WHERE action = ? ORDER BY id DESC LIMIT 200'
+            )
+            .bind(action)
+            .all()
+        )
+    else:
+        res = run_sync(
+            db.prepare(
+                'SELECT id, actor_tg_id, action, object_type, object_id, created_at FROM admin_audit '
+                'ORDER BY id DESC LIMIT 200'
+            ).all()
+        )
+    entries = [
+        {
+            'id': int(getattr(x, 'id', 0) or 0),
+            'actor_tg_id': int(getattr(x, 'actor_tg_id', 0) or 0),
+            'action': getattr(x, 'action', ''),
+            'object_type': getattr(x, 'object_type', ''),
+            'object_id': getattr(x, 'object_id', ''),
+            'created_at': getattr(x, 'created_at', ''),
+        }
+        for x in (getattr(res, 'results', res) or [])
+    ]
+    actions_res = run_sync(db.prepare('SELECT DISTINCT action FROM admin_audit ORDER BY action ASC').all())
+    actions = [getattr(x, 'action', '') for x in (getattr(actions_res, 'results', actions_res) or [])]
+    return jsonify({'ok': True, 'entries': entries, 'actions': actions})
+
+
+@app.get('/api/admin/export/file')
+def admin_export_file():
+    actor, err = _admin_required()
+    if err is not None:
+        return err
+    scope = (request.args.get('scope') or 'users').strip()
+    event_id = request.args.get('event_id', '')
+    rows, filename = _build_export(scope, event_id)
+    if rows is None:
+        return jsonify({'ok': False, 'error': 'Событие не найдено'}), 404
+    _audit(actor, 'export.' + scope, 'export', filename)
+    from flask import Response
+    return Response(_csv_bytes(rows), mimetype='text/csv; charset=utf-8', headers={
+        'Content-Disposition': 'attachment; filename="' + filename + '"'
+    })
+
+
+def _build_export(scope, event_id):
+    db = _db()
+    if scope == 'event':
+        try:
+            eid = int(event_id)
+        except (TypeError, ValueError):
+            return None, None
+        event = run_sync(db.prepare('SELECT id, title, starts_at FROM events WHERE id = ?').bind(eid).first())
+        if event is None:
+            return None, None
+        res = run_sync(
+            db.prepare(
+                'SELECT a.tg_id, a.checked_at, a.checked_by, a.method, p.full_name, p.group_name, p.course, p.phone, p.brsm_ticket '
+                'FROM attendance a LEFT JOIN profiles p ON p.tg_id = a.tg_id WHERE a.event_id = ? ORDER BY a.checked_at ASC'
+            )
+            .bind(eid)
+            .all()
+        )
+        rows = [['event_id', 'event_title', 'checked_at', 'checked_by', 'method', 'tg_id', 'full_name', 'group_name', 'course', 'phone', 'brsm_ticket']]
+        title = getattr(event, 'title', '')
+        for x in (getattr(res, 'results', res) or []):
+            rows.append([
+                eid, title, getattr(x, 'checked_at', ''), getattr(x, 'checked_by', ''),
+                getattr(x, 'method', ''), getattr(x, 'tg_id', ''), getattr(x, 'full_name', ''),
+                getattr(x, 'group_name', ''), getattr(x, 'course', ''), getattr(x, 'phone', ''),
+                getattr(x, 'brsm_ticket', ''),
+            ])
+        stamp = _now_utc().strftime('%Y%m%d-%H%M%S')
+        return rows, f'event-{eid}-attendance-{stamp}.csv'
+    res = run_sync(
+        db.prepare(
+            'SELECT tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, login, consent_at, created_at FROM profiles ORDER BY tg_id ASC'
+        ).all()
+    )
+    rows = [['tg_id', 'full_name', 'course', 'faculty', 'group_name', 'brsm_ticket', 'phone', 'login', 'roles', 'consent_at', 'created_at']]
+    for x in (getattr(res, 'results', res) or []):
+        tg_id = int(getattr(x, 'tg_id', 0) or 0)
+        rows.append([
+            tg_id, getattr(x, 'full_name', ''), getattr(x, 'course', ''), getattr(x, 'faculty', ''),
+            getattr(x, 'group_name', ''), getattr(x, 'brsm_ticket', ''), getattr(x, 'phone', ''),
+            getattr(x, 'login', ''), ','.join(_roles_for(tg_id)), getattr(x, 'consent_at', ''),
+            getattr(x, 'created_at', ''),
+        ])
+    stamp = _now_utc().strftime('%Y%m%d-%H%M%S')
+    return rows, f'users-{stamp}.csv'
+
+
+@app.post('/api/admin/export')
+def admin_export():
+    actor, err = _admin_required()
+    if err is not None:
+        return err
+    data, body_error = _read_json_object()
+    if body_error is not None:
+        return body_error
+    scope = data.get('scope')
+    if scope not in ('users', 'event'):
+        return jsonify({'ok': False, 'error': 'Некорректный тип экспорта'}), 400
+    event_id = data.get('event_id')
+    if scope == 'event' and (isinstance(event_id, bool) or not isinstance(event_id, (int, str)) or not str(event_id).isdigit()):
+        return jsonify({'ok': False, 'error': 'Некорректное мероприятие'}), 400
+    rows, filename = _build_export(scope, event_id)
+    if rows is None:
+        return jsonify({'ok': False, 'error': 'Событие не найдено'}), 404
+    content = _csv_bytes(rows)
+    token = str(getattr(_env(), 'BOT_TOKEN', '') or '')
+    base_url = str(getattr(_env(), 'BOT_API_BASE', '') or '')
+    sent = False
+    if token:
+        try:
+            status, payload = run_sync(_send_telegram_document(token, actor, filename, content, base_url or None))
+            sent = status == 200 and isinstance(payload, dict) and bool(payload.get('ok', True))
+        except Exception:
+            sent = False
+    _audit(actor, 'export.' + scope, 'export', filename)
+    result = {'ok': True, 'sent': sent, 'filename': filename}
+    if not sent:
+        result['csv_base64'] = base64.b64encode(content).decode('ascii')
+        result['fallback'] = True
+    return jsonify(result)
+
 
 
 def _format_reminder_time(starts_at):

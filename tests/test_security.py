@@ -193,8 +193,7 @@ class SecurityApiTest(unittest.TestCase):
         for method, path, payload in forbidden:
             res = getattr(self.client, method)(path, json=payload, headers=self.headers_a)
             self.assertEqual(res.status_code, 403, path)
-        self.db.conn.execute("INSERT INTO admins (tg_id, role) VALUES (?, 'organizer')", (base.USER_B,))
-        self.db.conn.execute("INSERT INTO admins (tg_id, role) VALUES (?, 'admin')", (base.USER_B + 1,))
+        self.db.conn.execute("INSERT INTO user_roles (tg_id, role, granted_by, granted_at) VALUES (?, 'organizer', ?, '2026-12-01T10:00:00Z')", (base.USER_B, base.ADMIN_ID))
         self.db.conn.commit()
         not_owner = self.client.patch(f'/api/admin/events/{event_id}', json={'title': 'Чужая правка'}, headers=self.headers_b)
         self.assertEqual(not_owner.status_code, 404)
@@ -203,6 +202,7 @@ class SecurityApiTest(unittest.TestCase):
         missing = self.client.patch('/api/admin/events/99999', json={'title': 'Нет'}, headers=self.headers_b)
         self.assertEqual(missing.status_code, 404)
         self.assertEqual(not_owner.get_json(), missing.get_json())
+        self.env.ADMIN_TG_IDS = str(base.ADMIN_ID) + ',' + str(base.USER_B + 1)
         super_headers = {'X-Init-Data': signed_init_data(base.USER_B + 1)}
         super_patch = self.client.patch(f'/api/admin/events/{event_id}', json={'title': 'Правка админа'}, headers=super_headers)
         self.assertEqual(super_patch.status_code, 200)

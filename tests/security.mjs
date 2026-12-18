@@ -131,7 +131,8 @@ await test('IDOR: пользователь A не читает и не меня�
   const names = ownerSignups.data.signups.map(s => s.full_name);
   assert.ok(names.includes('Иванов Иван Иванович'));
   assert.ok(!names.includes('Смирнова Анна Дмитриевна'));
-  assert.match(ownerSignups.data.signups[0].phone, /^375\d{9}$/);
+  assert.match(ownerSignups.data.signups[0].phone, /^\+375/);
+  assert.ok(!ownerSignups.data.signups[0].phone.includes('291234567'));
   const regularSignups = await api('/api/admin/events/12/signups', { tgId: STUDENT_TG });
   assert.equal(regularSignups.status, 403);
   await api('/api/events/12/signup', { method: 'DELETE', tgId: STUDENT_TG });
@@ -440,8 +441,8 @@ await test('CSP: страницы работают без нарушений, ш
   await context.close();
 });
 
-results.push({ name: 'Одноразовый QR-токен и просроченный QR (не применимо)', status: 'SKIP' });
-console.log('SKIP Одноразовый QR-токен и просроченный QR: функция QR-отметки отсутствует');
+results.push({ name: 'Одноразовый QR и просроченный токен (проверяются в tests/features_e2e.mjs)', status: 'SKIP' });
+console.log('SKIP QR-сценарии вынесены в tests/features_e2e.mjs');
 
 await browser.close();
 const passed = results.filter(r => r.status === 'PASS').length;
