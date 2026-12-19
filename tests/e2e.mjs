@@ -445,6 +445,50 @@ await test('Визуальные исправления: билет, дости�
   }
 });
 
+await test('Параметр go открывает экран, проверяет whitelist и очищает адресную строку', async () => {
+  const { context, page } = await openContext({ tgId: STUDENT_TG });
+  try {
+    await context.setExtraHTTPHeaders({ 'CF-Connecting-IP': '198.51.100.221' });
+    const cases = [
+      ['cabinet', '#/cabinet'],
+      ['ticket', '#/qr'],
+      ['events', '#/events'],
+      ['achievements', '#/achievements'],
+      ['support', '#/support'],
+      ['register', '#/register'],
+      ['scanner', '#/scanner'],
+      ['admin', '#/admin'],
+      ['event&id=12', '#/events/12'],
+      ['unknown', '#/events'],
+      ['event&id=abc', '#/events'],
+      ['event&id=0', '#/events'],
+      ['event&id=-5', '#/events'],
+      ['event&id=12abc', '#/events'],
+      ['event&id=999999', '#/events/999999']
+    ];
+    for (const [query, expected] of cases) {
+      await page.goto(BASE_URL + '/?go=' + query, { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(target => location.hash === target && location.search === '', expected, { timeout: 8000 });
+      assert.equal(new URL(page.url()).hash, expected, query);
+      assert.equal(new URL(page.url()).search, '', query);
+    }
+  } finally {
+    await context.close();
+  }
+  const guest = await openContext({ tgId: 999888777 });
+  try {
+    await guest.context.setExtraHTTPHeaders({ 'CF-Connecting-IP': '198.51.100.222' });
+    for (const query of ['cabinet', 'event&id=12', 'support', 'unknown']) {
+      await guest.page.goto(BASE_URL + '/?go=' + query, { waitUntil: 'domcontentloaded' });
+      await guest.page.waitForFunction(() => location.hash === '#/register' && location.search === '', { timeout: 8000 });
+      assert.equal(new URL(guest.page.url()).hash, '#/register', query);
+      assert.equal(new URL(guest.page.url()).search, '', query);
+    }
+  } finally {
+    await guest.context.close();
+  }
+});
+
 await browser.close();
 
 const passed = results.filter(r => r.ok).length;

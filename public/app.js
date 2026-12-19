@@ -4765,9 +4765,83 @@
     clearCache: () => cache.clear()
   };
 
+  const GO_ROUTES = {
+    cabinet: '#/cabinet',
+    ticket: '#/qr',
+    events: '#/events',
+    achievements: '#/achievements',
+    support: '#/support',
+    register: '#/register',
+    scanner: '#/scanner',
+    admin: '#/admin'
+  };
+
+  function readGoTarget() {
+    let go = '';
+    let id = '';
+    try {
+      const params = new URLSearchParams(location.search);
+      go = params.get('go') || '';
+      id = params.get('id') || '';
+    } catch (err) {
+      return { requested: false, target: null };
+    }
+    if (!go) return { requested: false, target: null };
+    if (GO_ROUTES[go]) return { requested: true, target: GO_ROUTES[go] };
+    if (go === 'event' && /^[1-9]\d*$/.test(id)) return { requested: true, target: '#/events/' + Number(id) };
+    return { requested: true, target: null };
+  }
+
+  function clearGoParam() {
+    try {
+      const url = new URL(location.href);
+      if (!url.searchParams.has('go')) return;
+      if (url.searchParams.get('go') === 'event') url.searchParams.delete('id');
+      url.searchParams.delete('go');
+      const search = url.searchParams.toString();
+      history.replaceState(null, '', url.pathname + (search ? '?' + search : '') + url.hash);
+    } catch (err) {}
+  }
+
   async function boot() {
     const hash = location.hash || '';
     const deepMatch = startParam.match(/^event_(\d+)$/);
+    const goInfo = readGoTarget();
+    if (goInfo.requested) {
+      appEl.innerHTML = '<div class="view"><div class="skeleton skel-ticket"></div><div class="skel-list">' + skeletonCards(2) + '</div></div>';
+      try {
+        const data = await apiJson('/api/me');
+        cacheSet('/api/me', data);
+        let target = '#/events';
+        if (!data.profile_exists) target = '#/register';
+        else if (goInfo.target) target = goInfo.target;
+        else if (hash && hash.startsWith('#/')) target = hash;
+        else if (deepMatch) target = '#/events/' + deepMatch[1];
+        clearGoParam();
+        history.replaceState(null, '', location.pathname + location.search + target);
+        activeRouteKey = target;
+        pendingRestoreY = 0;
+        containerRestoreY = 0;
+        renderRoute(currentRoute(), target);
+        return;
+      } catch (err) {
+        clearGoParam();
+        if (err.status === 401) {
+          const target = '#/register';
+          history.replaceState(null, '', location.pathname + location.search + target);
+          activeRouteKey = target;
+          pendingRestoreY = 0;
+          containerRestoreY = 0;
+          renderRoute(currentRoute(), target);
+          return;
+        }
+        history.replaceState(null, '', location.pathname + location.search + '#/events');
+        activeRouteKey = '#/events';
+        renderRoute(currentRoute(), '#/events');
+        setTimeout(() => showToast(err.message || 'Не удалось подключиться к серверу', true), 50);
+        return;
+      }
+    }
     if (!hash || !hash.startsWith('#/')) {
       appEl.innerHTML = '<div class="view"><div class="skeleton skel-ticket"></div><div class="skel-list">' + skeletonCards(2) + '</div></div>';
       try {

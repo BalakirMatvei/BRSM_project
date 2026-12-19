@@ -354,7 +354,7 @@ class EventsApiTest(unittest.TestCase):
         original = worker._send_telegram_message
         original_sleep = worker._async_sleep
 
-        def fake_send(token, chat_id, text, base_url=None):
+        def fake_send(token, chat_id, text, base_url=None, parse_mode=None, reply_markup=None):
             sent.append((chat_id, text))
             return 200, {'ok': True}
 
@@ -391,8 +391,9 @@ class EventsApiTest(unittest.TestCase):
             worker._send_event_reminders(self.env)
             self.assertEqual(len(sent), 2)
             texts = [text for _, text in sent]
-            self.assertTrue(any('Событие за сутки' in t and 'через 24 часа' in t for t in texts))
-            self.assertTrue(any('Событие через час' in t and 'через 1 час' in t for t in texts))
+            self.assertTrue(any('Событие за сутки' in t and 'Завтра' in t for t in texts))
+            self.assertTrue(any('Событие через час' in t and 'Через 1 час' in t for t in texts))
+            self.assertTrue(all('🗓 Мероприятие скоро' in t for t in texts))
             self.assertTrue(all(chat == USER_A for chat, _ in sent))
             worker._send_event_reminders(self.env)
             self.assertEqual(len(sent), 2)
@@ -426,7 +427,7 @@ class EventsApiTest(unittest.TestCase):
         def fake_sleep(seconds):
             return None
 
-        def fake_send(token, chat_id, text, base_url=None):
+        def fake_send(token, chat_id, text, base_url=None, parse_mode=None, reply_markup=None):
             calls.append(chat_id)
             if chat_id == USER_A:
                 statuses = [429, 200]
@@ -442,8 +443,9 @@ class EventsApiTest(unittest.TestCase):
             worker._send_event_reminders(self.env)
             self.assertEqual(calls.count(USER_A), 2)
             self.assertEqual(calls.count(USER_B), 1)
-            blocked = self.db.conn.execute('SELECT notify_blocked FROM profiles WHERE tg_id = ?', (USER_B,)).fetchone()['notify_blocked']
-            self.assertEqual(blocked, 1)
+            blocked = self.db.conn.execute('SELECT can_notify, notify_blocked FROM profiles WHERE tg_id = ?', (USER_B,)).fetchone()
+            self.assertEqual(blocked['notify_blocked'], 1)
+            self.assertEqual(blocked['can_notify'], 0)
             reminders = self.db.conn.execute('SELECT COUNT(*) AS c FROM event_reminders').fetchone()['c']
             self.assertEqual(reminders, 2)
             worker._send_event_reminders(self.env)

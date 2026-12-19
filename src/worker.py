@@ -16,6 +16,8 @@ from pyodide.ffi import run_sync
 from werkzeug.exceptions import HTTPException
 from workers import wsgi
 
+import bot_messages
+
 app = Flask(__name__)
 _log = logging.getLogger('brsm')
 app.json.ensure_ascii = False
@@ -1013,6 +1015,8 @@ def delete_me():
         run_sync(db.prepare('DELETE FROM login_attempts WHERE login = ?').bind(login_name).run())
     run_sync(db.prepare('DELETE FROM profiles WHERE tg_id = ?').bind(tg_id).run())
     run_sync(db.prepare('DELETE FROM rate_limits WHERE bucket_key = ?').bind('tg:' + str(tg_id)).run())
+    run_sync(db.prepare('DELETE FROM rate_limits WHERE bucket_key = ?').bind('bot:cmd:' + str(tg_id)).run())
+    run_sync(db.prepare('DELETE FROM bot_user_state WHERE tg_id = ?').bind(tg_id).run())
     return jsonify({'ok': True})
 
 
@@ -1406,10 +1410,10 @@ def _notify_achievement(tg_id, code):
         if profile is None or not bool(getattr(profile, 'can_notify', 0)):
             return
         title = ACHIEVEMENT_TITLES.get(code, code)
-        base_url = str(getattr(_env(), 'BOT_API_BASE', '') or '')
-        run_sync(_send_telegram_message(token, tg_id, f'Вы получили медаль «{title}»', base_url or None))
-    except Exception:
-        _log.warning('Achievement notification failed')
+        text, markup = bot_messages.achievement_message(code, title)
+        _bot_send_text(tg_id, text, markup)
+    except Exception as exc:
+        _log.warning('Achievement notification failed: %s', type(exc).__name__)
 
 
 def _achievement_payload(tg_id):
@@ -1922,6 +1926,7 @@ def admin_grant_organizer():
         .run()
     )
     _audit(actor, 'role.grant', 'user', target)
+    _bot_sync_role_commands(target, _roles_for(target))
     return jsonify({'ok': True, 'roles': _roles_for(target)})
 
 
@@ -1938,6 +1943,7 @@ def admin_revoke_organizer(user_id):
         return jsonify({'ok': False, 'error': 'Организатор не найден'}), 404
     run_sync(db.prepare('DELETE FROM user_roles WHERE tg_id = ?').bind(user_id).run())
     _audit(actor, 'role.revoke', 'user', user_id)
+    _bot_clear_role_commands(user_id)
     return jsonify({'ok': True, 'roles': _roles_for(user_id)})
 
 
@@ -2190,32 +2196,57 @@ async def _async_sleep(seconds):
     await asyncio.sleep(seconds)
 
 
-async def _send_telegram_message(token, chat_id, text, base_url=None):
+async def _bot_api_async(method_name, payload, token, base_url=None):
     from workers import fetch as workers_fetch
 
+    if not token:
+        return 0, {}
     base = (base_url or 'https://api.telegram.org').rstrip('/')
-    url = f'{base}/bot{token}/sendMessage'
-    response = await workers_fetch(
-        url,
-        method='POST',
-        headers={'Content-Type': 'application/json'},
-        body=json.dumps({'chat_id': chat_id, 'text': text}, ensure_ascii=False),
-    )
+    url = f'{base}/bot{token}/{method_name}'
     try:
+        response = await workers_fetch(
+            url,
+            method='POST',
+            headers={'Content-Type': 'application/json'},
+            body=json.dumps(payload, ensure_ascii=False),
+        )
         status = int(getattr(response, 'status', 0) or 0)
-    except (TypeError, ValueError):
-        status = 0
-    payload = {}
-    try:
         raw = await response.text()
         if isinstance(raw, bytes):
             raw = raw.decode('utf-8', 'replace')
         parsed = json.loads(raw)
-        if isinstance(parsed, dict):
-            payload = parsed
+        data = parsed if isinstance(parsed, dict) else {}
     except Exception:
-        payload = {}
-    return status, payload
+        return 0, {}
+    return status, data
+
+
+def _bot_api_call(method_name, payload, token=None, base_url=None):
+    tok = token if token is not None else _bot_token()
+    base = base_url if base_url is not None else _bot_base_url()
+    result = run_sync(_bot_api_async(method_name, payload, tok, base or None))
+    if hasattr(result, 'close') and not isinstance(result, tuple):
+        result.close()
+        return 0, {}
+    return result
+
+
+async def _send_telegram_message(token, chat_id, text, base_url=None, parse_mode=None, reply_markup=None):
+    payload = {'chat_id': chat_id, 'text': bot_messages.truncate_message(str(text or ''))}
+    if parse_mode:
+        payload['parse_mode'] = parse_mode
+    if reply_markup is not None:
+        payload['reply_markup'] = reply_markup
+    return await _bot_api_async('sendMessage', payload, token, base_url)
+
+
+async def _send_telegram_photo(token, chat_id, photo, caption, base_url=None, parse_mode=None, reply_markup=None):
+    payload = {'chat_id': chat_id, 'photo': photo, 'caption': bot_messages.truncate_message(str(caption or ''))}
+    if parse_mode:
+        payload['parse_mode'] = parse_mode
+    if reply_markup is not None:
+        payload['reply_markup'] = reply_markup
+    return await _bot_api_async('sendPhoto', payload, token, base_url)
 
 
 def _retry_after_seconds(payload):
@@ -2231,6 +2262,589 @@ def _retry_after_seconds(payload):
     return max(0, min(value, 60))
 
 
+def _bot_token():
+    try:
+        return str(getattr(_env(), 'BOT_TOKEN', '') or '')
+    except Exception:
+        return ''
+
+
+def _bot_base_url():
+    try:
+        return str(getattr(_env(), 'BOT_API_BASE', '') or '')
+    except Exception:
+        return ''
+
+
+def _webhook_secret():
+    try:
+        return str(getattr(_env(), 'WEBHOOK_SECRET', '') or '')
+    except Exception:
+        return ''
+
+
+def _secret_matches(provided, expected):
+    if not expected or not provided:
+        return False
+    return hmac.compare_digest(str(provided).encode('utf-8'), str(expected).encode('utf-8'))
+
+
+def _bot_profile(tg_id):
+    try:
+        return run_sync(
+            _db()
+            .prepare('SELECT tg_id, full_name, group_name, brsm_ticket, can_notify FROM profiles WHERE tg_id = ?')
+            .bind(tg_id)
+            .first()
+        )
+    except Exception:
+        return None
+
+
+def _bot_set_can_notify(tg_id, allowed):
+    try:
+        if allowed:
+            run_sync(
+                _db()
+                .prepare('UPDATE profiles SET can_notify = 1, notify_blocked = 0 WHERE tg_id = ?')
+                .bind(tg_id)
+                .run()
+            )
+        else:
+            run_sync(
+                _db()
+                .prepare('UPDATE profiles SET can_notify = 0, notify_blocked = 1 WHERE tg_id = ?')
+                .bind(tg_id)
+                .run()
+            )
+    except Exception as exc:
+        _log.warning('Bot notification status update failed: %s', type(exc).__name__)
+
+
+def _bot_state_get(tg_id, key):
+    try:
+        row = run_sync(
+            _db().prepare('SELECT value FROM bot_user_state WHERE tg_id = ? AND key = ?').bind(tg_id, key).first()
+        )
+        return getattr(row, 'value', None) if row is not None else None
+    except Exception:
+        return None
+
+
+def _bot_state_set(tg_id, key, value):
+    try:
+        run_sync(
+            _db()
+            .prepare(
+                'INSERT INTO bot_user_state (tg_id, key, value, updated_at) VALUES (?, ?, ?, ?) '
+                'ON CONFLICT(tg_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at'
+            )
+            .bind(tg_id, key, str(value), int(time.time()))
+            .run()
+        )
+    except Exception:
+        pass
+
+
+def _bot_state_delete(tg_id, key):
+    try:
+        run_sync(_db().prepare('DELETE FROM bot_user_state WHERE tg_id = ? AND key = ?').bind(tg_id, key).run())
+    except Exception:
+        pass
+
+
+def _bot_cache_get(key):
+    try:
+        row = run_sync(_db().prepare('SELECT value FROM bot_cache WHERE key = ?').bind(key).first())
+        return getattr(row, 'value', None) if row is not None else None
+    except Exception:
+        return None
+
+
+def _bot_cache_set(key, value):
+    try:
+        run_sync(
+            _db()
+            .prepare(
+                'INSERT INTO bot_cache (key, value, updated_at) VALUES (?, ?, ?) '
+                'ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at'
+            )
+            .bind(key, str(value), _iso_utc(_now_utc()))
+            .run()
+        )
+    except Exception:
+        pass
+
+
+def _bot_command_allowed(tg_id):
+    now = int(time.time())
+    window = now // 60
+    key = 'bot:cmd:' + str(tg_id)
+    try:
+        row = run_sync(
+            _db()
+            .prepare(
+                'INSERT INTO rate_limits (bucket_key, window_start, count) VALUES (?, ?, 1) '
+                'ON CONFLICT(bucket_key, window_start) DO UPDATE SET count = count + 1 RETURNING count'
+            )
+            .bind(key, window)
+            .first()
+        )
+        count = int(getattr(row, 'count', 1) or 1)
+        if count == 1:
+            run_sync(_db().prepare('DELETE FROM rate_limits WHERE window_start < ?').bind(window - 1).run())
+        return count <= 20
+    except Exception:
+        _log.warning('Bot rate limit check failed')
+        return True
+
+
+def _bot_unknown_allowed(tg_id):
+    now = int(time.time())
+    last = _bot_state_get(tg_id, 'unknown_last')
+    try:
+        last_ts = int(last) if last is not None else 0
+    except (TypeError, ValueError):
+        last_ts = 0
+    if last_ts and now - last_ts < 10:
+        return False
+    _bot_state_set(tg_id, 'unknown_last', now)
+    return True
+
+
+def _send_message_retry(token, chat_id, text, reply_markup=None, base_url=None):
+    status = 0
+    payload = {}
+    attempt = 0
+    while True:
+        try:
+            status, payload = run_sync(
+                _send_telegram_message(
+                    token, chat_id, text, base_url or None, parse_mode='HTML', reply_markup=reply_markup
+                )
+            )
+        except Exception as exc:
+            _log.warning('Telegram sendMessage failed: %s', type(exc).__name__)
+            return 0, {}
+        if status == 429 and attempt < 3:
+            attempt += 1
+            delay = _retry_after_seconds(payload)
+            if delay > 0:
+                try:
+                    run_sync(_async_sleep(delay))
+                except Exception:
+                    pass
+            continue
+        break
+    if status == 429:
+        _log.warning('Telegram sendMessage rate limit exceeded after retries')
+    elif status not in (200, 403):
+        _log.warning('Telegram sendMessage error: status=%s', status)
+    return status, payload
+
+
+def _bot_send_text(tg_id, text, reply_markup=None):
+    token = _bot_token()
+    if not token:
+        return 0, {}
+    status, payload = _send_message_retry(token, tg_id, text, reply_markup, _bot_base_url() or None)
+    if status == 403:
+        _bot_set_can_notify(tg_id, False)
+    return status, payload
+
+
+def _bot_send_guest_welcome(tg_id):
+    caption, markup = bot_messages.welcome_guest_message()
+    token = _bot_token()
+    if not token:
+        return
+    base = _bot_base_url() or None
+    cached = _bot_cache_get('welcome_photo')
+    photo = cached or bot_messages.WELCOME_IMAGE_URL
+    status = 0
+    payload = {}
+    attempt = 0
+    while True:
+        try:
+            status, payload = run_sync(
+                _send_telegram_photo(token, tg_id, photo, caption, base, parse_mode='HTML', reply_markup=markup)
+            )
+        except Exception as exc:
+            _log.warning('Telegram sendPhoto failed: %s', type(exc).__name__)
+            status = 0
+            payload = {}
+            break
+        if status == 429 and attempt < 3:
+            attempt += 1
+            delay = _retry_after_seconds(payload)
+            if delay > 0:
+                try:
+                    run_sync(_async_sleep(delay))
+                except Exception:
+                    pass
+            continue
+        break
+    if status == 200:
+        if not cached:
+            result = payload.get('result') if isinstance(payload, dict) else None
+            photos = result.get('photo') if isinstance(result, dict) else None
+            if isinstance(photos, list) and photos:
+                last = photos[-1]
+                file_id = last.get('file_id') if isinstance(last, dict) else ''
+                if isinstance(file_id, str) and file_id:
+                    _bot_cache_set('welcome_photo', file_id)
+        return
+    if status == 403:
+        _bot_set_can_notify(tg_id, False)
+        return
+    if status == 429:
+        _log.warning('Telegram sendPhoto rate limit exceeded after retries')
+    elif status:
+        _log.warning('Telegram sendPhoto error: status=%s', status)
+    _bot_send_text(tg_id, caption, markup)
+
+
+def _bot_event_dict(row):
+    return {
+        'id': int(getattr(row, 'id', 0) or 0),
+        'title': getattr(row, 'title', '') or '',
+        'location': getattr(row, 'location', '') or '',
+        'starts_at': getattr(row, 'starts_at', '') or '',
+    }
+
+
+def _bot_nearest_event():
+    now_iso = _iso_utc(_now_utc())
+    try:
+        row = run_sync(
+            _db()
+            .prepare(
+                "SELECT id, title, location, starts_at FROM events "
+                "WHERE status = 'published' AND starts_at > ? ORDER BY starts_at ASC LIMIT 1"
+            )
+            .bind(now_iso)
+            .first()
+        )
+        return _bot_event_dict(row) if row is not None else None
+    except Exception:
+        return None
+
+
+def _bot_upcoming_events(limit=3):
+    now_iso = _iso_utc(_now_utc())
+    try:
+        res = run_sync(
+            _db()
+            .prepare(
+                "SELECT id, title, location, starts_at FROM events "
+                "WHERE status = 'published' AND starts_at > ? ORDER BY starts_at ASC LIMIT ?"
+            )
+            .bind(now_iso, limit)
+            .all()
+        )
+        rows = getattr(res, 'results', res) or []
+        return [_bot_event_dict(row) for row in rows]
+    except Exception:
+        return []
+
+
+def _bot_event_by_id(event_id):
+    try:
+        row = run_sync(
+            _db()
+            .prepare('SELECT id, title, location, starts_at FROM events WHERE id = ?')
+            .bind(event_id)
+            .first()
+        )
+        return _bot_event_dict(row) if row is not None else None
+    except Exception:
+        return None
+
+
+def _bot_achievement_summary(tg_id):
+    payload = _achievement_payload(tg_id)
+    earned = set(payload.get('earned') or [])
+    total = len(ACHIEVEMENT_RULES)
+    earned_count = sum(1 for code in ACHIEVEMENT_RULES if code in earned)
+    upcoming = None
+    best_pct = -1.0
+    for code, (stat_key, need) in ACHIEVEMENT_RULES.items():
+        if code in earned or need <= 0:
+            continue
+        have = min(max(int(payload.get(stat_key, 0) or 0), 0), need)
+        pct = have / need
+        if pct > best_pct:
+            best_pct = pct
+            upcoming = {
+                'title': ACHIEVEMENT_TITLES.get(code, code),
+                'condition': bot_messages.ACHIEVEMENT_CONDITIONS.get(code, ''),
+                'have': have,
+                'need': need,
+            }
+    return earned_count, total, upcoming
+
+
+def _bot_apply_chat_commands(method_name, payload):
+    token = _bot_token()
+    if not token:
+        return 0, {}
+    return _bot_api_call(method_name, payload, token=token, base_url=_bot_base_url() or None)
+
+
+def _bot_sync_role_commands(tg_id, roles):
+    try:
+        payload = {'commands': bot_messages.commands_for(roles), 'scope': {'type': 'chat', 'chat_id': tg_id}}
+        status, _ = _bot_apply_chat_commands('setMyCommands', payload)
+        if status == 200:
+            _bot_state_set(tg_id, 'role_commands', ','.join(sorted(roles)))
+    except Exception as exc:
+        _log.warning('Bot role commands update failed: %s', type(exc).__name__)
+
+
+def _bot_clear_role_commands(tg_id):
+    try:
+        _bot_apply_chat_commands('deleteMyCommands', {'scope': {'type': 'chat', 'chat_id': tg_id}})
+        _bot_state_delete(tg_id, 'role_commands')
+    except Exception as exc:
+        _log.warning('Bot role commands clear failed: %s', type(exc).__name__)
+
+
+def _bot_ensure_role_commands(tg_id, roles):
+    if 'organizer' not in roles and 'admin' not in roles:
+        return
+    key = ','.join(sorted(roles))
+    if _bot_state_get(tg_id, 'role_commands') == key:
+        return
+    _bot_sync_role_commands(tg_id, roles)
+
+
+def _parse_bot_command(text):
+    if not isinstance(text, str):
+        return None, ''
+    stripped = text.strip()
+    if not stripped.startswith('/'):
+        return None, ''
+    parts = stripped.split(None, 1)
+    command = parts[0][1:].split('@', 1)[0].lower()
+    if not re.fullmatch(r'[a-z0-9_]{1,32}', command):
+        return None, ''
+    args = parts[1].strip() if len(parts) > 1 else ''
+    return command, args
+
+
+def _handle_bot_message(update):
+    message = update.get('message')
+    if not isinstance(message, dict):
+        return
+    chat = message.get('chat') or {}
+    if not isinstance(chat, dict) or chat.get('type') != 'private':
+        return
+    sender = message.get('from') or {}
+    if isinstance(sender, dict) and sender.get('is_bot'):
+        return
+    tg_id = chat.get('id')
+    if not isinstance(tg_id, int) or isinstance(tg_id, bool):
+        return
+    cmd, args = _parse_bot_command(message.get('text'))
+    known = {'start', 'ticket', 'events', 'achievements', 'support', 'help', 'scan', 'admin'}
+    if not cmd or cmd not in known:
+        if not _bot_unknown_allowed(tg_id):
+            return
+        roles = _roles_for(tg_id)
+        out_text, markup = bot_messages.unknown_message(bot_messages.commands_for(roles))
+        _bot_send_text(tg_id, out_text, markup)
+        return
+    if not _bot_command_allowed(tg_id):
+        return
+    profile = _bot_profile(tg_id)
+    roles = _roles_for(tg_id)
+    if cmd == 'start':
+        _bot_ensure_role_commands(tg_id, roles)
+        if profile is None:
+            _bot_send_guest_welcome(tg_id)
+            return
+        event_id = None
+        event = None
+        match = re.match(r'^event_(\d+)(?:\s|$)', args or '')
+        if match:
+            candidate = int(match.group(1))
+            if candidate > 0:
+                event_id = candidate
+                event = _bot_event_by_id(candidate)
+        first_name = ''
+        if isinstance(sender, dict):
+            first_name = str(sender.get('first_name') or '').strip()
+        if not first_name:
+            first_name = str(getattr(profile, 'full_name', '') or '').split(' ')[0]
+        nearest = event if event_id else _bot_nearest_event()
+        out_text, markup = bot_messages.welcome_registered_message(first_name or 'друг', nearest, event_id)
+        _bot_send_text(tg_id, out_text, markup)
+        return
+    if cmd in ('ticket', 'events', 'achievements'):
+        if profile is None:
+            out_text, markup = bot_messages.need_register_message()
+            _bot_send_text(tg_id, out_text, markup)
+            return
+        if cmd == 'ticket':
+            out_text, markup = bot_messages.ticket_message()
+        elif cmd == 'events':
+            out_text, markup = bot_messages.events_message(_bot_upcoming_events(3))
+        else:
+            earned_count, total, upcoming = _bot_achievement_summary(tg_id)
+            out_text, markup = bot_messages.achievements_message(earned_count, total, upcoming)
+        _bot_send_text(tg_id, out_text, markup)
+        return
+    if cmd == 'support':
+        out_text, markup = bot_messages.support_message()
+        _bot_send_text(tg_id, out_text, markup)
+        return
+    if cmd == 'help':
+        out_text, markup = bot_messages.help_message(bot_messages.commands_for(roles))
+        _bot_send_text(tg_id, out_text, markup)
+        return
+    if cmd == 'scan':
+        if not _is_organizer(tg_id):
+            out_text, markup = bot_messages.no_access_message('organizer')
+        else:
+            out_text, markup = bot_messages.scan_message()
+        _bot_send_text(tg_id, out_text, markup)
+        return
+    if cmd == 'admin':
+        if not _is_admin(tg_id):
+            out_text, markup = bot_messages.no_access_message('admin')
+        else:
+            out_text, markup = bot_messages.admin_message()
+        _bot_send_text(tg_id, out_text, markup)
+
+
+def _process_bot_update(update):
+    if not isinstance(update, dict):
+        return
+    mcm = update.get('my_chat_member')
+    if isinstance(mcm, dict):
+        chat = mcm.get('chat') or {}
+        if not isinstance(chat, dict) or chat.get('type') != 'private':
+            return
+        tg_id = chat.get('id')
+        if not isinstance(tg_id, int) or isinstance(tg_id, bool):
+            return
+        member = mcm.get('new_chat_member') or {}
+        status = member.get('status') if isinstance(member, dict) else ''
+        if status == 'kicked':
+            _bot_set_can_notify(tg_id, False)
+        elif status == 'member':
+            _bot_set_can_notify(tg_id, True)
+        return
+    _handle_bot_message(update)
+
+
+def _bot_setup_limited(bucket):
+    ip_key = _ip_hash()
+    if not ip_key:
+        return None
+    return _rate_limit_check('bot:' + bucket + ':' + ip_key, 'admin')
+
+
+@app.post('/bot/webhook')
+def bot_webhook():
+    expected = _webhook_secret()
+    provided = request.headers.get('X-Telegram-Bot-Api-Secret-Token', '')
+    if not _secret_matches(provided, expected):
+        return jsonify({'ok': False, 'error': 'Доступ запрещён'}), 403
+    try:
+        length = request.content_length or 0
+        if length <= 1024 * 1024:
+            update = request.get_json(silent=True, force=True)
+            if isinstance(update, dict):
+                _process_bot_update(update)
+    except Exception as exc:
+        _log.warning('Bot webhook processing failed: %s', type(exc).__name__)
+    return jsonify({'ok': True}), 200
+
+
+@app.post('/bot/setup')
+def bot_setup():
+    if not _secret_matches(request.headers.get('X-Setup-Secret', ''), _webhook_secret()):
+        return jsonify({'ok': False, 'error': 'Доступ запрещён'}), 403
+    limited = _bot_setup_limited('setup')
+    if limited is not None:
+        return limited
+    token = _bot_token()
+    secret = _webhook_secret()
+    if not token or not secret:
+        return jsonify({'ok': False, 'error': 'Бот не настроен'}), 503
+    base = _bot_base_url() or None
+    steps = []
+
+    def run_step(method_name, payload):
+        status, data = _bot_api_call(method_name, payload, token=token, base_url=base)
+        ok = status == 200 and isinstance(data, dict) and data.get('ok') is True
+        entry = {'method': method_name, 'ok': ok, 'status': status}
+        if ok:
+            entry['result'] = data.get('result')
+        else:
+            error_text = data.get('description') if isinstance(data, dict) else ''
+            entry['error'] = str(error_text or '')[:200]
+        steps.append(entry)
+        return ok
+
+    run_step(
+        'setWebhook',
+        {
+            'url': bot_messages.APP_URL + '/bot/webhook',
+            'secret_token': secret,
+            'allowed_updates': ['message', 'callback_query', 'my_chat_member'],
+            'drop_pending_updates': True,
+        },
+    )
+    run_step('setMyCommands', {'commands': [dict(item) for item in bot_messages.COMMANDS]})
+    run_step(
+        'setChatMenuButton',
+        {
+            'menu_button': {
+                'type': 'web_app',
+                'text': bot_messages.MENU_BUTTON_TEXT,
+                'web_app': {'url': bot_messages.APP_URL},
+            }
+        },
+    )
+    run_step('setMyName', {'name': bot_messages.BOT_NAME})
+    run_step('setMySettings', {'can_join_groups': False})
+    all_ok = all(step['ok'] for step in steps)
+    return jsonify({'ok': all_ok, 'steps': steps}), (200 if all_ok else 502)
+
+
+@app.get('/bot/status')
+def bot_status():
+    if not _secret_matches(request.headers.get('X-Setup-Secret', ''), _webhook_secret()):
+        return jsonify({'ok': False, 'error': 'Доступ запрещён'}), 403
+    limited = _bot_setup_limited('status')
+    if limited is not None:
+        return limited
+    token = _bot_token()
+    if not token:
+        return jsonify({'ok': False, 'error': 'Бот не настроен'}), 503
+    base = _bot_base_url() or None
+    me_status, me_data = _bot_api_call('getMe', {}, token=token, base_url=base)
+    info_status, info_data = _bot_api_call('getWebhookInfo', {}, token=token, base_url=base)
+    me_ok = me_status == 200 and isinstance(me_data, dict) and me_data.get('ok') is True
+    info_ok = info_status == 200 and isinstance(info_data, dict) and info_data.get('ok') is True
+    me = me_data.get('result') if me_ok and isinstance(me_data.get('result'), dict) else {}
+    info = info_data.get('result') if info_ok and isinstance(info_data.get('result'), dict) else {}
+    result = {
+        'ok': me_ok and info_ok,
+        'name': str(me.get('first_name') or ''),
+        'username': str(me.get('username') or ''),
+        'webhook': {
+            'url': str(info.get('url') or ''),
+            'pending_update_count': int(info.get('pending_update_count') or 0),
+            'last_error_message': str(info.get('last_error_message') or ''),
+            'last_error_date': info.get('last_error_date'),
+        },
+    }
+    return jsonify(result), (200 if me_ok and info_ok else 502)
+
+
 def _send_event_reminders(env):
     token = str(getattr(env, 'BOT_TOKEN', '') or '')
     if not token:
@@ -2240,7 +2854,7 @@ def _send_event_reminders(env):
     now = _now_utc()
     now_iso = _iso_utc(now)
     queue = []
-    for kind, hours, label in (('24h', 24, 'через 24 часа'), ('1h', 1, 'через 1 час')):
+    for kind, hours in (('24h', 24), ('1h', 1)):
         until = _iso_utc(now + timedelta(hours=hours))
         start_from = _iso_utc(now + timedelta(hours=hours - 1)) if kind == '24h' else now_iso
         res = run_sync(
@@ -2267,43 +2881,20 @@ def _send_event_reminders(env):
         )
         rows = getattr(res, 'results', res) or []
         for row in rows:
-            event_id = getattr(row, 'event_id', None)
+            event_id = int(getattr(row, 'event_id', 0) or 0)
             recipient = getattr(row, 'tg_id', None)
-            title = getattr(row, 'title', '') or ''
-            location = getattr(row, 'location', '') or ''
-            when_text = _format_reminder_time(getattr(row, 'starts_at', ''))
-            text = f'Напоминаем: мероприятие «{title}» начнётся {when_text} ({label}). Место: {location}.'
-            queue.append((event_id, recipient, kind, text))
+            event = {
+                'id': event_id,
+                'title': getattr(row, 'title', '') or '',
+                'location': getattr(row, 'location', '') or '',
+                'starts_at': getattr(row, 'starts_at', '') or '',
+            }
+            text, markup = bot_messages.reminder_message(event, kind)
+            queue.append((event_id, recipient, kind, text, markup))
 
     batch_size = 20
-    for index, (event_id, recipient, kind, text) in enumerate(queue):
-        status = 0
-        payload = {}
-        attempt = 0
-        while True:
-            try:
-                status, payload = run_sync(
-                    _send_telegram_message(token, recipient, text, base_url or None)
-                )
-            except Exception as exc:
-                _log.warning('Telegram sendMessage failed for %s: %s', recipient, exc)
-                status = 0
-                payload = {}
-                break
-            if status == 429:
-                delay = _retry_after_seconds(payload)
-                if attempt < 3:
-                    attempt += 1
-                    if delay > 0:
-                        try:
-                            run_sync(_async_sleep(delay))
-                        except Exception:
-                            pass
-                    continue
-                _log.warning('Telegram rate limit exceeded for %s after retries', recipient)
-                break
-            break
-
+    for index, (event_id, recipient, kind, text, markup) in enumerate(queue):
+        status, payload = _send_message_retry(token, recipient, text, markup, base_url or None)
         if status == 200:
             run_sync(
                 db.prepare(
@@ -2313,9 +2904,10 @@ def _send_event_reminders(env):
                 .run()
             )
         elif status == 403:
-            _log.warning('Telegram blocked by user %s, marking unavailable', recipient)
             run_sync(
-                db.prepare('UPDATE profiles SET notify_blocked = 1 WHERE tg_id = ?').bind(recipient).run()
+                db.prepare('UPDATE profiles SET can_notify = 0, notify_blocked = 1 WHERE tg_id = ?')
+                .bind(recipient)
+                .run()
             )
             run_sync(
                 db.prepare(
@@ -2324,15 +2916,6 @@ def _send_event_reminders(env):
                 .bind(event_id, recipient, kind, now_iso)
                 .run()
             )
-        else:
-            description = payload.get('description') if isinstance(payload, dict) else ''
-            _log.warning(
-                'Telegram sendMessage error for %s: status=%s %s',
-                recipient,
-                status,
-                description or '',
-            )
-
         if (index + 1) % batch_size == 0 and index + 1 < len(queue):
             try:
                 run_sync(_async_sleep(1.0))

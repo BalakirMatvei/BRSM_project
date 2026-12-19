@@ -114,7 +114,7 @@ class RolesQrTest(unittest.TestCase):
     def test_checkin_flow_qr_manual_walkin_nonce_and_undo(self):
         calls = []
         original_send = worker._send_telegram_message
-        worker._send_telegram_message = lambda token, chat, text, base_url=None: (calls.append((chat, text)), (200, {'ok': True}))[1]
+        worker._send_telegram_message = lambda token, chat, text, base_url=None, parse_mode=None, reply_markup=None: (calls.append((chat, text)), (200, {'ok': True}))[1]
         try:
             self.assertEqual(self.client.post('/api/organizer/checkin', json={'event_id': self.event_id, 'token': self.qr_token(base.USER_A)}, headers=self.h_student).status_code, 403)
             token = self.qr_token(base.USER_A)
