@@ -60,6 +60,7 @@ function validProfile(overrides) {
     group_name: 'ИИ-22',
     brsm_ticket: '555001',
     phone: '+375291234567',
+    birth_date: '2004-05-10',
     login: 'test.user1',
     password: 'password123',
     consent: true
@@ -210,7 +211,11 @@ await test('Лишние поля, неверные типы, размер те�
     validProfile({ login: 'types.user', brsm_ticket: '555004', full_name: ['Иванов', 'Иван'] }),
     validProfile({ login: 123, brsm_ticket: '555004' }),
     validProfile({ login: 'types.user', brsm_ticket: '555004', consent: 'true' }),
-    validProfile({ login: 'types.user', brsm_ticket: '555004', course: true })
+    validProfile({ login: 'types.user', brsm_ticket: '555004', course: true }),
+    validProfile({ login: 'types.user', brsm_ticket: '555004', birth_date: '10.05.2004' }),
+    validProfile({ login: 'types.user', brsm_ticket: '555004', birth_date: '2004-02-30' }),
+    validProfile({ login: 'types.user', brsm_ticket: '555004', birth_date: '2999-01-01' }),
+    validProfile({ login: 'types.user', brsm_ticket: '555004', birth_date: 20040510 })
   ]) {
     const res = await api('/api/profile', { method: 'POST', tgId: 900021, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(bad) });
     assert.equal(res.status, 400);

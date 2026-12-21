@@ -73,6 +73,7 @@ await test('Регистрация → кабинет, requestWriteAccess и can
     await page.fill('#full_name', 'Сидоров Алексей Петрович');
     await page.fill('#brsm_ticket', '741258');
     await page.fill('#phone', '375291112233');
+    await page.fill('#birth_date', '2004-05-10');
     await page.fill('#login', 'sidorov.a');
     await page.fill('#password', 'password123');
     await page.locator('#course button[data-v="2"]').click();
@@ -90,6 +91,7 @@ await test('Регистрация → кабинет, requestWriteAccess и can
     await page.waitForSelector('#cabinetContent:not(.hidden)', { timeout: 8000 });
     assert.equal(await page.locator('#passName').textContent(), 'Сидоров Алексей Петрович');
     assert.equal(await page.locator('#passTicket').textContent(), '741258');
+    await page.waitForFunction(() => document.querySelector('#vBirthDate').textContent === '10.05.2004');
     await page.waitForFunction(() => document.querySelector('#passCourse').textContent === '2 курс');
     const me = await page.evaluate(async data => {
       const response = await fetch('/api/me', { headers: { Authorization: 'tma ' + data } });

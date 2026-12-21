@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS profiles (
     faculty TEXT NOT NULL,
     brsm_ticket TEXT NOT NULL CHECK (length(brsm_ticket) = 6 AND brsm_ticket NOT GLOB '*[^0-9]*'),
     phone TEXT NOT NULL,
+    birth_date TEXT,
     login TEXT,
     password_hash TEXT,
     can_notify INTEGER NOT NULL DEFAULT 0,

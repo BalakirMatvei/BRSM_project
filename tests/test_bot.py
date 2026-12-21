@@ -233,12 +233,14 @@ class BotTest(unittest.TestCase):
 
     def test_start_registered_default_and_event_param(self):
         self.insert_profile(USER_A, full_name='Иванов Иван Иванович')
-        event_id = self.insert_event(title='Новогодний бал', location='Актовый зал', starts_at='2026-12-19T11:00:00Z', event_id=12)
+        self.assertEqual(bot_messages.format_minsk_datetime('2026-12-19T11:00:00Z'), '19 декабря 2026, 14:00')
+        starts_at = base.iso(base.future(2))
+        self.insert_event(title='Новогодний бал', location='Актовый зал', starts_at=starts_at, event_id=12)
         self.post_update(self.message_update(USER_A, '/start', first_name='Иван'))
         msg = self.sent_messages[-1]
         self.assertIn('С возвращением, <b>Иван</b>!', msg['text'])
         self.assertIn('<b>Новогодний бал</b>', msg['text'])
-        self.assertIn('19 декабря 2026, 14:00', msg['text'])
+        self.assertIn(bot_messages.format_minsk_datetime(starts_at), msg['text'])
         self.assertIn('Актовый зал', msg['text'])
         urls = self.button_urls(msg)
         self.assertIn(APP_URL + '/?go=cabinet', urls)

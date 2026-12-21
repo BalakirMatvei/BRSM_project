@@ -68,6 +68,7 @@ class SecurityApiTest(unittest.TestCase):
             'group_name': 'ИИ-21',
             'brsm_ticket': '123456',
             'phone': '+375291234567',
+            'birth_date': '2004-05-10',
             'login': 'ivanov.i',
             'password': 'password123',
             'consent': True,
@@ -135,6 +136,11 @@ class SecurityApiTest(unittest.TestCase):
             {'consent': 'true'},
             {'can_notify': 'yes'},
             {'course': True},
+            {'birth_date': '10.05.2004'},
+            {'birth_date': '2004-02-30'},
+            {'birth_date': '2999-01-01'},
+            {'birth_date': 20040510},
+            {'birth_date': '1899-12-31'},
         ):
             res = self.client.post('/api/profile', json=self.valid_profile(**overrides), headers=self.headers_a)
             self.assertEqual(res.status_code, 400, overrides)
@@ -158,6 +164,7 @@ class SecurityApiTest(unittest.TestCase):
         saved = self.client.get('/api/profile', headers=self.headers_a).get_json()
         self.assertEqual(saved['full_name'], "О'Брайен Иван; DROP TABLE profiles; --")
         self.assertEqual(saved['group_name'], "x' OR 1=1 --")
+        self.assertEqual(saved['birth_date'], '2004-05-10')
         create = self.create_event(
             title="'; DROP TABLE events; --",
             description="<script>alert(1)</script>'; DROP TABLE profiles; --",

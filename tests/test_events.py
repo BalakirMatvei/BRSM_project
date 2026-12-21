@@ -462,6 +462,7 @@ class EventsApiTest(unittest.TestCase):
             'group_name': 'СДП-ИИ-261',
             'brsm_ticket': '123456',
             'phone': '+375291234567',
+            'birth_date': '2004-05-10',
             'login': 'ivanov.i',
             'password': 'password123',
             'consent': True,
@@ -472,6 +473,7 @@ class EventsApiTest(unittest.TestCase):
         me = self.client.get('/api/me', headers=self.headers_a).get_json()
         self.assertTrue(me['profile_exists'])
         self.assertTrue(me['can_notify'])
+        self.assertEqual(me['birth_date'], '2004-05-10')
         payload['can_notify'] = False
         payload.pop('password')
         response = self.client.post('/api/profile', json=payload, headers=self.headers_a)

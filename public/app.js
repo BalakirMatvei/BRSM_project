@@ -940,6 +940,17 @@
     return '+375 (' + digits.slice(3, 5) + ') ' + digits.slice(5, 8) + '-' + digits.slice(8, 10) + '-' + digits.slice(10, 12);
   }
 
+  function formatBirthDate(raw) {
+    const value = String(raw || '');
+    const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    return match ? match[3] + '.' + match[2] + '.' + match[1] : (value || '—');
+  }
+
+  function todayIsoDate() {
+    const now = new Date();
+    return now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+  }
+
   function formatPhoneInput(raw) {
     let d = String(raw || '').replace(/\D/g, '');
     if (d.startsWith('80')) d = '375' + d.slice(2);
@@ -1176,6 +1187,7 @@
       '<div class="cell"><span class="ic">' + makeSvg(ICON_PERSON).outerHTML + '</span><div class="body"><label>ФИО</label><div class="value" id="vFullName"></div></div></div>' +
       '<div class="cell"><span class="ic">' + makeSvg(ICON_TICKET).outerHTML + '</span><div class="body"><label>Номер билета БРСМ</label><div class="value" id="vTicket"></div></div></div>' +
       '<div class="cell"><span class="ic">' + makeSvg(ICON_PHONE).outerHTML + '</span><div class="body"><label>Телефон для связи</label><div class="value" id="vPhone"></div></div></div>' +
+      '<div class="cell"><span class="ic">' + makeSvg(ICON_CALENDAR).outerHTML + '</span><div class="body"><label>Дата рождения</label><div class="value" id="vBirthDate"></div></div></div>' +
       '<div class="cell" id="loginCell"><span class="ic">' + makeSvg(ICON_CARD).outerHTML + '</span><div class="body"><label>Логин для входа</label><div class="value" id="vLogin"></div></div></div>' +
       '<div class="cell"><span class="ic">' + makeSvg(ICON_CALENDAR).outerHTML + '</span><div class="body"><label>Курс</label><div class="value" id="vCourse"></div></div></div>' +
       '<div class="cell"><span class="ic">' + makeSvg(ICON_GROUP).outerHTML + '</span><div class="body"><label>Группа</label><div class="value" id="vGroup"></div></div></div>' +
@@ -1324,6 +1336,7 @@
       setText('vFullName', data.full_name || '');
       setText('vTicket', data.brsm_ticket || '');
       setText('vPhone', formatPhoneDisplay(data.phone));
+      setText('vBirthDate', formatBirthDate(data.birth_date));
       setText('vLogin', data.login || '—');
       const loginCell = container.querySelector('#loginCell');
       if (loginCell) loginCell.classList.toggle('hidden', !data.login);
@@ -1812,12 +1825,13 @@
       '<header class="top"><h1>Регистрация</h1><p id="hello">Ваш членский билет и контакты для связи</p>' +
       '<a class="btn btn-ghost switch-link" id="toLogin" href="#/login">Уже есть аккаунт? Войти</a></header>' +
       ticketMarkup('reg').replace(/id="regWrap"/, 'id="regWrap"').replace('id="regName"', 'id="regName"') +
-      '<div class="progress"><div class="segs" id="segs"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><output id="progText">0 из 8</output></div>' +
+      '<div class="progress"><div class="segs" id="segs"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><output id="progText">0 из 9</output></div>' +
       '<form id="regForm" novalidate>' +
       '<h2 class="section-title">Основное</h2><div class="group">' +
       '<div class="cell" data-field="full_name"><span class="ic">' + icon(ICON_PERSON) + '</span><div class="body"><label for="full_name">ФИО</label><textarea id="full_name" name="full_name" rows="1" autocomplete="name" placeholder="Иванов Иван Иванович"></textarea><div class="error"></div></div></div>' +
       '<div class="cell" data-field="brsm_ticket"><span class="ic">' + icon(ICON_TICKET) + '</span><div class="body"><label for="brsm_ticket">Номер билета БРСМ</label><input id="brsm_ticket" name="brsm_ticket" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" placeholder="734991"><div class="error"></div></div></div>' +
       '<div class="cell" data-field="phone"><span class="ic">' + icon(ICON_PHONE) + '</span><div class="body"><label for="phone">Телефон для связи</label><input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+375 (29) 123-45-67"><div class="error"></div></div></div>' +
+      '<div class="cell" data-field="birth_date"><span class="ic">' + icon(ICON_CALENDAR) + '</span><div class="body"><label for="birth_date">Дата рождения</label><input id="birth_date" name="birth_date" type="date" autocomplete="bday" min="1900-01-01"><div class="error"></div></div></div>' +
       '</div>' +
       '<h2 class="section-title">Доступ к аккаунту</h2><div class="group">' +
       '<div class="cell" data-field="login"><span class="ic">' + icon(ICON_CARD) + '</span><div class="body"><label for="login">Логин</label><input id="login" name="login" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="ivanov.i"><div class="error"></div></div></div>' +
@@ -1903,6 +1917,7 @@
         full_name: form.full_name.value,
         brsm_ticket: form.brsm_ticket.value,
         phone: form.phone.value,
+        birth_date: form.birth_date.value,
         login: form.login.value,
         course: state.course,
         faculty: form.faculty.value,
@@ -1944,6 +1959,10 @@
       phone: () => {
         const d = form.phone.value.replace(/\D/g, '');
         return d.length === 12 && d.startsWith('375');
+      },
+      birth_date: () => {
+        const v = form.birth_date.value;
+        return /^\d{4}-\d{2}-\d{2}$/.test(v) && v >= '1900-01-01' && v <= todayIsoDate();
       },
       course: () => !!state.course,
       faculty: () => !!form.faculty.value,
@@ -2039,6 +2058,7 @@
         full_name: form.full_name.value.trim(),
         brsm_ticket: form.brsm_ticket.value.trim(),
         phone: form.phone.value.trim(),
+        birth_date: form.birth_date.value,
         faculty: form.faculty.value,
         group_name: form.group_name.value.trim(),
         course: state.course,
@@ -2052,6 +2072,7 @@
         full_name: 'Введите фамилию и имя',
         brsm_ticket: 'Введите 6 цифр номера билета',
         phone: 'Введите номер полностью',
+        birth_date: 'Укажите дату рождения',
         course: 'Выберите курс',
         faculty: 'Выберите факультет',
         group_name: 'Укажите группу',
@@ -2072,7 +2093,7 @@
     }
 
     function populateFromProfile(data) {
-      ['full_name', 'brsm_ticket', 'group_name'].forEach(k => {
+      ['full_name', 'brsm_ticket', 'group_name', 'birth_date'].forEach(k => {
         if (data[k]) form[k].value = data[k];
       });
       if (data.faculty) {
@@ -2113,6 +2134,7 @@
         if (typeof d.brsm_ticket === 'string') form.brsm_ticket.value = d.brsm_ticket.replace(/\D/g, '').slice(0, 6);
         if (typeof d.phone === 'string') form.phone.value = d.phone;
         lastPhoneDigits = form.phone.value.replace(/\D/g, '').length;
+        if (typeof d.birth_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.birth_date)) form.birth_date.value = d.birth_date;
         if (typeof d.login === 'string') form.login.value = d.login;
         if (typeof d.group_name === 'string') form.group_name.value = d.group_name;
         if (typeof d.faculty === 'string') {
@@ -2234,6 +2256,7 @@
       }
     });
 
+    form.birth_date.max = todayIsoDate();
     cleanupTilt = bindTicketTilt(wrap, sweepEl, { strengthX: 9, strengthY: 7 });
     renderPass();
 
@@ -4284,6 +4307,7 @@
           card.appendChild(el('strong', '', p.full_name || '—'));
           card.appendChild(el('span', 'role-badge', roleBadges(u.roles)));
           card.appendChild(el('span', '', 'Телефон: ' + (p.phone || '—')));
+          card.appendChild(el('span', '', 'Дата рождения: ' + formatBirthDate(p.birth_date)));
           card.appendChild(el('span', '', 'Билет: ' + (p.brsm_ticket || '—') + ' · ' + (p.group_name || '—') + ' · ' + (p.course || '—') + ' курс'));
           card.appendChild(el('span', '', 'Факультет: ' + (p.faculty || '—')));
           card.appendChild(el('span', '', 'Логин: ' + (p.login || '—') + ' · посещений: ' + u.attended));

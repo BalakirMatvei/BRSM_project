@@ -23,7 +23,7 @@ _log = logging.getLogger('brsm')
 app.json.ensure_ascii = False
 app.json.sort_keys = False
 
-FIELDS = ['full_name', 'course', 'faculty', 'group_name', 'brsm_ticket', 'phone']
+FIELDS = ['full_name', 'course', 'faculty', 'group_name', 'brsm_ticket', 'phone', 'birth_date']
 FACULTIES = {
     'Военный',
     'Инженерный',
@@ -297,6 +297,17 @@ def _validate_login(login):
     return re.fullmatch(r'[a-z0-9_.-]{3,32}', login) is not None
 
 
+def _validate_birth_date(value):
+    if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', value or ''):
+        return False
+    try:
+        parsed = datetime.strptime(value, '%Y-%m-%d').date()
+    except ValueError:
+        return False
+    today = _now_utc().astimezone(timezone(timedelta(hours=3))).date()
+    return datetime(1900, 1, 1).date() <= parsed <= today
+
+
 def _hash_password(password):
     salt = secrets.token_bytes(16)
     digest = hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), salt, PBKDF2_ITERATIONS)
@@ -563,7 +574,7 @@ def save_profile():
     if body_error is not None:
         return body_error
 
-    for key in ('full_name', 'faculty', 'group_name', 'brsm_ticket', 'phone', 'login'):
+    for key in ('full_name', 'faculty', 'group_name', 'brsm_ticket', 'phone', 'birth_date', 'login'):
         if not isinstance(data.get(key), str):
             return jsonify({'ok': False, 'error': 'Некорректные данные'}), 400
     raw_course = data.get('course')
@@ -582,6 +593,7 @@ def save_profile():
         'faculty': _clean(data.get('faculty')),
         'brsm_ticket': _clean(data.get('brsm_ticket')),
         'phone': re.sub(r'\D', '', data.get('phone')),
+        'birth_date': _clean(data.get('birth_date')),
     }
     login = data.get('login').strip().lower()
     password = data.get('password') or ''
@@ -601,6 +613,8 @@ def save_profile():
         return jsonify({'ok': False, 'error': 'Номер билета должен состоять из 6 цифр'}), 400
     if not _validate_phone(values['phone']):
         return jsonify({'ok': False, 'error': 'Введите номер полностью'}), 400
+    if not _validate_birth_date(values['birth_date']):
+        return jsonify({'ok': False, 'error': 'Укажите корректную дату рождения'}), 400
     if any(len(v) > 200 for v in values.values()):
         return jsonify({'ok': False, 'error': 'Слишком длинное значение'}), 400
     if not _validate_login(login):
@@ -646,8 +660,8 @@ def save_profile():
             _db()
             .prepare(
                 """
-                INSERT INTO profiles (tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, login, password_hash, can_notify, consent_at, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO profiles (tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, birth_date, login, password_hash, can_notify, consent_at, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(tg_id) DO UPDATE SET
                     full_name = excluded.full_name,
                     course = excluded.course,
@@ -655,6 +669,7 @@ def save_profile():
                     group_name = excluded.group_name,
                     brsm_ticket = excluded.brsm_ticket,
                     phone = excluded.phone,
+                    birth_date = excluded.birth_date,
                     login = excluded.login,
                     password_hash = excluded.password_hash,
                     can_notify = excluded.can_notify,
@@ -901,7 +916,7 @@ def api_me():
     row = run_sync(
         _db()
         .prepare(
-            'SELECT full_name, course, faculty, group_name, brsm_ticket, phone, login, password_hash, can_notify, consent_at '
+            'SELECT full_name, course, faculty, group_name, brsm_ticket, phone, birth_date, login, password_hash, can_notify, consent_at '
             'FROM profiles WHERE tg_id = ?'
         )
         .bind(tg_id)
@@ -1813,6 +1828,7 @@ def admin_users():
             'group_name': getattr(row, 'group_name', ''),
             'brsm_ticket': getattr(row, 'brsm_ticket', ''),
             'phone': _mask_phone(getattr(row, 'phone', '')),
+            'birth_date': getattr(row, 'birth_date', None),
             'login': getattr(row, 'login', None),
             'roles': _roles_for(tg_id),
         })
@@ -2130,17 +2146,17 @@ def _build_export(scope, event_id):
         return rows, f'event-{eid}-attendance-{stamp}.csv'
     res = run_sync(
         db.prepare(
-            'SELECT tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, login, consent_at, created_at FROM profiles ORDER BY tg_id ASC'
+            'SELECT tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, birth_date, login, consent_at, created_at FROM profiles ORDER BY tg_id ASC'
         ).all()
     )
-    rows = [['tg_id', 'full_name', 'course', 'faculty', 'group_name', 'brsm_ticket', 'phone', 'login', 'roles', 'consent_at', 'created_at']]
+    rows = [['tg_id', 'full_name', 'course', 'faculty', 'group_name', 'brsm_ticket', 'phone', 'birth_date', 'login', 'roles', 'consent_at', 'created_at']]
     for x in (getattr(res, 'results', res) or []):
         tg_id = int(getattr(x, 'tg_id', 0) or 0)
         rows.append([
             tg_id, getattr(x, 'full_name', ''), getattr(x, 'course', ''), getattr(x, 'faculty', ''),
             getattr(x, 'group_name', ''), getattr(x, 'brsm_ticket', ''), getattr(x, 'phone', ''),
-            getattr(x, 'login', ''), ','.join(_roles_for(tg_id)), getattr(x, 'consent_at', ''),
-            getattr(x, 'created_at', ''),
+            getattr(x, 'birth_date', ''), getattr(x, 'login', ''), ','.join(_roles_for(tg_id)),
+            getattr(x, 'consent_at', ''), getattr(x, 'created_at', ''),
         ])
     stamp = _now_utc().strftime('%Y%m%d-%H%M%S')
     return rows, f'users-{stamp}.csv'
