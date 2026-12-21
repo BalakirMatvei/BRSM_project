@@ -3195,6 +3195,14 @@
         if (ev.i_am_going) confirmCancel(); else signup();
       });
       actions.appendChild(signupBtn);
+      const teamBtn = el('button', 'btn btn-secondary');
+      teamBtn.type = 'button';
+      teamBtn.id = 'detailTeamSignup';
+      teamBtn.appendChild(makeSvg(ICON_USERS));
+      teamBtn.appendChild(document.createTextNode('Записаться командой'));
+      teamBtn.disabled = ev.status === 'cancelled' || isPast(ev.starts_at);
+      teamBtn.addEventListener('click', () => openTeamSignupSheet());
+      actions.appendChild(teamBtn);
       calendarBtn = el('button', 'btn btn-secondary');
       calendarBtn.type = 'button';
       calendarBtn.id = 'detailCalendar';
@@ -3226,6 +3234,79 @@
       errorState.classList.add('hidden');
       detailCard.classList.remove('hidden');
       ctx.restoreScroll();
+    }
+
+    function parseTeamTickets(raw) {
+      const parts = String(raw || '').split(/[\s,;]+/).map(value => value.trim()).filter(Boolean);
+      if (!parts.length) return { tickets: [], error: 'Введите номера билетов' };
+      const tickets = [];
+      for (const part of parts) {
+        if (!/^\d{6}$/.test(part)) return { tickets: [], error: 'Номера билетов должны состоять из 6 цифр' };
+        if (!tickets.includes(part)) tickets.push(part);
+      }
+      if (tickets.length > 20) return { tickets: [], error: 'Слишком много участников: максимум 20' };
+      return { tickets: tickets, error: '' };
+    }
+
+    function openTeamSignupSheet() {
+      if (!ev || pending.value) return;
+      const sheet = el('div', 'sheet org-form team-signup-sheet');
+      sheet.setAttribute('role', 'dialog');
+      sheet.setAttribute('aria-modal', 'true');
+      sheet.setAttribute('aria-labelledby', 'teamShipTitle');
+      sheet.appendChild(el('div', 'grab'));
+      sheet.appendChild(sheetHeader('Командная запись', 'teamShipTitle'));
+      sheet.appendChild(el('p', 'sheet-sub', 'Вы и участники с указанными номерами билетов будете записаны на мероприятие «' + ev.title + '».'));
+      const form = el('form');
+      form.noValidate = true;
+      form.innerHTML = '<label class="field" for="teamTickets"><span>Номера билетов участников</span><textarea id="teamTickets" name="tickets" rows="3" inputmode="numeric" autocomplete="off" placeholder="Например: 734991, 735002"></textarea></label>' +
+        '<p class="form-hint">Введите 6-значные номера билетов через запятую, пробел или с новой строки</p>' +
+        '<p class="form-error" id="teamError" role="alert"></p>' +
+        '<button type="submit" class="btn btn-primary" id="teamSubmit">Записаться командой</button>';
+      sheet.appendChild(form);
+      sheet._onDismiss = () => {};
+      const textarea = form.querySelector('#teamTickets');
+      const errorEl = form.querySelector('#teamError');
+      const submitBtn = form.querySelector('#teamSubmit');
+      form.addEventListener('submit', async e => {
+        e.preventDefault();
+        if (submitBtn.classList.contains('is-loading') || submitBtn.classList.contains('is-success')) return;
+        errorEl.textContent = '';
+        const parsed = parseTeamTickets(textarea.value);
+        if (parsed.error) {
+          errorEl.textContent = parsed.error;
+          haptic('error');
+          textarea.focus();
+          return;
+        }
+        setLoading(submitBtn, true);
+        try {
+          const data = await apiJson('/api/events/' + eventId + '/team-signup', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ tickets: parsed.tickets })
+          });
+          if (!alive.value) return;
+          ev = data.event;
+          cacheSet('/api/events/item/' + eventId, ev);
+          invalidateCache('/api/events?');
+          setLoading(submitBtn, false);
+          haptic('success');
+          closeSheet(sheet);
+          renderDetail();
+          const added = Number(data.added) || 0;
+          showToast(added > 0 ? 'Команда записана' : 'Все участники уже записаны');
+        } catch (err) {
+          if (!alive.value) return;
+          setLoading(submitBtn, false);
+          errorEl.textContent = err.message || 'Не удалось записаться командой';
+          haptic('error');
+        }
+      });
+      openSheet(sheet);
+      setTimeout(() => {
+        try { textarea.focus(); } catch (err) {}
+      }, 50);
     }
 
     function confirmCancel() {

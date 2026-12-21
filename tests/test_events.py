@@ -454,6 +454,91 @@ class EventsApiTest(unittest.TestCase):
             worker._send_telegram_message = original
             worker._async_sleep = original_sleep
 
+    def test_team_signup_flow(self):
+        event_id = self._create(capacity=5).get_json()['event']['id']
+        self._insert_profile(USER_B, 'Петров Пётр', 'ФК-21', 1, '375331112233')
+        self._insert_profile(2004, 'Сидоров Сидор', 'ИИ-21', 2, '375291112244')
+        response = self.client.post(
+            f'/api/events/{event_id}/team-signup',
+            json={'tickets': ['102003', '102004', '102003']},
+            headers=self.headers_a,
+        )
+        self.assertEqual(response.status_code, 200)
+        data = response.get_json()
+        self.assertTrue(data['ok'])
+        self.assertEqual(data['added'], 3)
+        self.assertEqual(data['already'], 0)
+        self.assertEqual(data['event']['going_count'], 3)
+        self.assertTrue(data['event']['i_am_going'])
+        for tg_id in (USER_A, USER_B, 2004):
+            row = self.db.conn.execute(
+                'SELECT 1 FROM event_signups WHERE event_id = ? AND tg_id = ?',
+                (event_id, tg_id),
+            ).fetchone()
+            self.assertIsNotNone(row)
+        mine_b = self.client.get('/api/events?scope=mine', headers=self.headers_b).get_json()['events']
+        team_event = next(item for item in mine_b if item['id'] == event_id)
+        self.assertTrue(team_event['i_am_going'])
+        repeat = self.client.post(
+            f'/api/events/{event_id}/team-signup',
+            json={'tickets': '102003'},
+            headers=self.headers_a,
+        )
+        self.assertEqual(repeat.status_code, 200)
+        repeat_data = repeat.get_json()
+        self.assertEqual(repeat_data['added'], 0)
+        self.assertEqual(repeat_data['already'], 2)
+        self.assertEqual(repeat_data['event']['going_count'], 3)
+        for payload in (
+            {'tickets': []},
+            {'tickets': ['12345']},
+            {'tickets': ['999999']},
+            {'tickets': [102003]},
+            {'tickets': '12 34'},
+            {'tickets': ['1'] * 21},
+        ):
+            bad = self.client.post(f'/api/events/{event_id}/team-signup', json=payload, headers=self.headers_a)
+            self.assertEqual(bad.status_code, 400, payload)
+        missing = self.client.post(
+            f'/api/events/{event_id}/team-signup',
+            json={'tickets': ['999999']},
+            headers=self.headers_a,
+        )
+        self.assertIn('999999', missing.get_json()['error'])
+        small_event = self._create(capacity=1, title='Маленькое событие').get_json()['event']['id']
+        full = self.client.post(
+            f'/api/events/{small_event}/team-signup',
+            json={'tickets': ['102003']},
+            headers=self.headers_a,
+        )
+        self.assertEqual(full.status_code, 409)
+        self.assertIn('мест', full.get_json()['error'])
+        count = self.db.conn.execute(
+            'SELECT COUNT(*) AS c FROM event_signups WHERE event_id = ?',
+            (small_event,),
+        ).fetchone()['c']
+        self.assertEqual(count, 0)
+        cancelled_event = self._create(title='Отменённое событие').get_json()['event']['id']
+        self.client.post(f'/api/admin/events/{cancelled_event}/cancel', headers=self.headers_admin)
+        cancelled = self.client.post(
+            f'/api/events/{cancelled_event}/team-signup',
+            json={'tickets': ['102003']},
+            headers=self.headers_a,
+        )
+        self.assertEqual(cancelled.status_code, 409)
+        past_event = self._create(title='Прошедшее событие').get_json()['event']['id']
+        self.db.conn.execute(
+            'UPDATE events SET starts_at = ? WHERE id = ?',
+            (iso(future(-2)), past_event),
+        )
+        self.db.conn.commit()
+        past = self.client.post(
+            f'/api/events/{past_event}/team-signup',
+            json={'tickets': ['102003']},
+            headers=self.headers_a,
+        )
+        self.assertEqual(past.status_code, 409)
+
     def test_profile_can_notify_persists(self):
         payload = {
             'full_name': 'Иванов Иван Иванович',

@@ -59,6 +59,7 @@ LOGIN_LOCK_SECONDS = 15 * 60
 MAX_BODY_BYTES = 10 * 1024
 MAX_JSON_DEPTH = 6
 MAX_DAILY_SIGNUPS = 20
+MAX_TEAM_SIZE = 20
 RATE_LIMITS = {'read': 120, 'write': 20, 'admin': 30, 'organizer': 30, 'qr': 6}
 QR_TTL = 60
 EVENT_KINDS = ('event', 'volunteer')
@@ -1179,6 +1180,98 @@ def cancel_signup(event_id):
     if event is None:
         return jsonify({'ok': False, 'error': 'Мероприятие не найдено'}), 404
     return jsonify({'ok': True, 'event': event})
+
+
+@app.post('/api/events/<int:event_id>/team-signup')
+def team_signup_event(event_id):
+    tg_id, err = _auth_required()
+    if err is not None:
+        return err
+    data, body_error = _read_json_object()
+    if body_error is not None:
+        return body_error
+    raw = data.get('tickets')
+    if isinstance(raw, str):
+        parts = re.split(r'[\s,;]+', raw)
+    elif isinstance(raw, list):
+        if any(not isinstance(item, str) for item in raw):
+            return jsonify({'ok': False, 'error': 'Некорректные номера билетов'}), 400
+        parts = raw
+    else:
+        return jsonify({'ok': False, 'error': 'Введите номера билетов'}), 400
+    tickets = []
+    seen_tickets = set()
+    for part in parts:
+        value = str(part).strip()
+        if not value:
+            continue
+        if not _validate_ticket(value):
+            return jsonify({'ok': False, 'error': 'Номера билетов должны состоять из 6 цифр'}), 400
+        if value not in seen_tickets:
+            seen_tickets.add(value)
+            tickets.append(value)
+    if not tickets:
+        return jsonify({'ok': False, 'error': 'Введите номера билетов'}), 400
+    if len(tickets) > MAX_TEAM_SIZE:
+        return jsonify({'ok': False, 'error': 'Слишком много участников: максимум ' + str(MAX_TEAM_SIZE)}), 400
+    db = _db()
+    event = _fetch_event(event_id, tg_id)
+    if event is None:
+        return jsonify({'ok': False, 'error': 'Мероприятие не найдено'}), 404
+    if event['status'] == 'cancelled':
+        return jsonify({'ok': False, 'error': 'Мероприятие отменено'}), 409
+    now_iso = _iso_utc(_now_utc())
+    if event['starts_at'] <= now_iso:
+        return jsonify({'ok': False, 'error': 'Мероприятие уже прошло'}), 409
+    placeholders = ','.join(['?'] * len(tickets))
+    rows = run_sync(
+        db.prepare('SELECT tg_id, brsm_ticket FROM profiles WHERE brsm_ticket IN (' + placeholders + ')')
+        .bind(*tickets)
+        .all()
+    )
+    ticket_owners = {}
+    for row in (getattr(rows, 'results', rows) or []):
+        ticket_value = str(getattr(row, 'brsm_ticket', ''))
+        if ticket_value:
+            ticket_owners[ticket_value] = int(getattr(row, 'tg_id'))
+    missing = [ticket for ticket in tickets if ticket not in ticket_owners]
+    if missing:
+        return jsonify({'ok': False, 'error': 'Билеты не найдены: ' + ', '.join(missing)}), 400
+    participant_ids = []
+    seen_ids = set()
+    for participant in [tg_id] + [ticket_owners[ticket] for ticket in tickets]:
+        if participant not in seen_ids:
+            seen_ids.add(participant)
+            participant_ids.append(participant)
+    id_placeholders = ','.join(['?'] * len(participant_ids))
+    existing_res = run_sync(
+        db.prepare(
+            'SELECT tg_id FROM event_signups WHERE event_id = ? AND tg_id IN (' + id_placeholders + ')'
+        )
+        .bind(event_id, *participant_ids)
+        .all()
+    )
+    existing_ids = {int(getattr(row, 'tg_id')) for row in (getattr(existing_res, 'results', existing_res) or [])}
+    new_ids = [participant for participant in participant_ids if participant not in existing_ids]
+    capacity = event.get('capacity')
+    if capacity is not None and int(event.get('going_count', 0) or 0) + len(new_ids) > int(capacity):
+        return jsonify({'ok': False, 'error': 'Недостаточно свободных мест для команды'}), 409
+    for participant in new_ids:
+        run_sync(
+            db.prepare('INSERT OR IGNORE INTO event_signups (event_id, tg_id, created_at) VALUES (?, ?, ?)')
+            .bind(event_id, participant, now_iso)
+            .run()
+        )
+    updated = _fetch_event(event_id, tg_id)
+    if updated is None:
+        return jsonify({'ok': False, 'error': 'Мероприятие не найдено'}), 404
+    return jsonify({
+        'ok': True,
+        'event': updated,
+        'added': len(new_ids),
+        'already': len(participant_ids) - len(new_ids),
+        'participants': len(participant_ids),
+    })
 
 
 @app.post('/api/admin/events')

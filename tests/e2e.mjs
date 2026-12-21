@@ -8,6 +8,7 @@ import {
   STUDENT_TG,
   ORGANIZER_TG,
   NEW_USER_TG,
+  STUDENT_B_TG,
   generateInitData,
   installTelegramStub
 } from './helpers.mjs';
@@ -514,6 +515,37 @@ await test('Счётчик мероприятий показывает коли�
       assert.equal(state.counter, state.cards + ' ' + (state.cards === 1 ? 'мероприятие' : (state.cards > 1 && state.cards < 5 ? 'мероприятия' : 'мероприятий')), scope);
       if (state.empty) assert.equal(state.cards, 0, scope);
     }
+  } finally {
+    await context.close();
+  }
+});
+
+await test('Командная запись: капитан указывает номер билета участника', async () => {
+  const { context, page } = await openContext({ tgId: ORGANIZER_TG });
+  try {
+    await context.setExtraHTTPHeaders({ 'CF-Connecting-IP': '198.51.100.224' });
+    await page.goto(BASE_URL + '/#/events/12', { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#detailCard:not(.hidden)');
+    await page.locator('#detailTeamSignup').click();
+    await page.waitForSelector('#teamTickets');
+    await page.fill('#teamTickets', '12345');
+    await page.locator('#teamSubmit').click();
+    assert.equal(await page.locator('#teamError').textContent(), 'Номера билетов должны состоять из 6 цифр');
+    await page.fill('#teamTickets', '735006');
+    await page.locator('#teamSubmit').click();
+    await page.waitForFunction(() => document.querySelector('#toast').textContent === 'Команда записана', { timeout: 8000 });
+    const detail = await page.evaluate(() => ({
+      signup: document.querySelector('#detailSignup').textContent.trim(),
+      meta: document.querySelector('.event-detail .sheet-meta').textContent
+    }));
+    assert.equal(detail.signup, 'Вы идёте');
+    assert.ok(detail.meta.includes('Идут: 2 из 120'), detail.meta);
+    const initB = generateInitData({ tgId: STUDENT_B_TG });
+    const mine = await page.evaluate(async data => {
+      const response = await fetch('/api/events?scope=mine', { headers: { Authorization: 'tma ' + data } });
+      return response.json();
+    }, initB);
+    assert.ok(mine.events.some(item => item.id === 12 && item.i_am_going), 'участник не видит мероприятие в «Мои»');
   } finally {
     await context.close();
   }
