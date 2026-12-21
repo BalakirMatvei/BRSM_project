@@ -491,6 +491,34 @@ await test('Параметр go открывает экран, проверяе�
   }
 });
 
+await test('Счётчик мероприятий показывает количество в текущем фильтре', async () => {
+  const { context, page } = await openContext({ tgId: STUDENT_TG });
+  try {
+    await context.setExtraHTTPHeaders({ 'CF-Connecting-IP': '198.51.100.223' });
+    await page.goto(BASE_URL + '/#/events', { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('.event-card');
+    const read = () => page.evaluate(() => ({
+      counter: document.querySelector('#eventsCounter').textContent,
+      hidden: document.querySelector('#eventsCounter').classList.contains('hidden'),
+      cards: document.querySelectorAll('.event-card').length,
+      empty: !document.querySelector('#eventsEmpty').classList.contains('hidden')
+    }));
+    for (const scope of ['upcoming', 'mine', 'past']) {
+      if (scope !== 'upcoming') {
+        await page.locator('#filter button[data-scope="' + scope + '"]').click();
+        await page.waitForFunction(() => !document.querySelector('#eventsCounter').classList.contains('hidden'), { timeout: 8000 });
+        await page.waitForTimeout(150);
+      }
+      const state = await read();
+      assert.equal(state.hidden, false, scope);
+      assert.equal(state.counter, state.cards + ' ' + (state.cards === 1 ? 'мероприятие' : (state.cards > 1 && state.cards < 5 ? 'мероприятия' : 'мероприятий')), scope);
+      if (state.empty) assert.equal(state.cards, 0, scope);
+    }
+  } finally {
+    await context.close();
+  }
+});
+
 await browser.close();
 
 const passed = results.filter(r => r.ok).length;

@@ -890,6 +890,15 @@
     return 'дней';
   }
 
+  function pluralEvents(n) {
+    const mod10 = n % 10;
+    const mod100 = n % 100;
+    if (mod100 > 10 && mod100 < 20) return 'мероприятий';
+    if (mod10 === 1) return 'мероприятие';
+    if (mod10 > 1 && mod10 < 5) return 'мероприятия';
+    return 'мероприятий';
+  }
+
   function pluralPeople(n) {
     const mod10 = n % 10;
     const mod100 = n % 100;
@@ -2759,12 +2768,14 @@
       '<button type="button" role="tab" data-scope="mine" aria-selected="false" aria-pressed="false">Мои</button>' +
       '<button type="button" role="tab" data-scope="past" aria-selected="false" aria-pressed="false">Прошедшие</button>' +
       '</div>' +
+      '<div class="events-counter hidden" id="eventsCounter" aria-live="polite"></div>' +
       '<section class="state hidden" id="eventsGate"><strong>Требуется вход</strong><span>Откройте приложение через Telegram или войдите по логину и паролю.</span><a class="btn btn-primary" href="#/login">Войти</a></section>' +
       '<section class="state hidden" id="eventsError"><strong>Не удалось загрузить мероприятия</strong><span id="eventsErrorText">Проверьте соединение и попробуйте ещё раз.</span><div class="state-actions"><button type="button" class="btn btn-secondary" id="eventsRetry">Повторить</button><a class="btn btn-secondary" id="eventsSupport" href="' + supportUrl({ type: 'bug', screen: 'events', code: 'NO_CONNECTION' }) + '">Написать в поддержку</a></div></section>' +
       '<div class="events-list" id="eventsList" aria-live="polite"></div>' +
       '<section class="state hidden" id="eventsEmpty"><strong id="eventsEmptyTitle">Ничего не запланировано</strong><span id="eventsEmptyText">Пока нет запланированных мероприятий. Загляните позже</span></section>';
 
     const filter = container.querySelector('#filter');
+    const counter = container.querySelector('#eventsCounter');
     const list = container.querySelector('#eventsList');
     const empty = container.querySelector('#eventsEmpty');
     const emptyTitle = container.querySelector('#eventsEmptyTitle');
@@ -2894,12 +2905,21 @@
       return card;
     }
 
+    function setCounter(count) {
+      counter.textContent = '';
+      const value = el('strong', '', String(count));
+      counter.appendChild(value);
+      counter.appendChild(document.createTextNode(' ' + pluralEvents(count)));
+      counter.classList.remove('hidden');
+    }
+
     function renderList() {
       list.textContent = '';
       if (!events.length) {
         list.classList.add('hidden');
         errorState.classList.add('hidden');
         updateEmpty();
+        setCounter(0);
         empty.classList.remove('hidden');
         return;
       }
@@ -2907,6 +2927,7 @@
       errorState.classList.add('hidden');
       gate.classList.add('hidden');
       list.classList.remove('hidden');
+      setCounter(events.length);
       events.forEach(ev => list.appendChild(buildCard(ev)));
       if (!scopeRestored) {
         scopeRestored = true;
@@ -3003,6 +3024,7 @@
       empty.classList.add('hidden');
       errorState.classList.add('hidden');
       gate.classList.add('hidden');
+      counter.classList.add('hidden');
       list.innerHTML = skeletonCards(3);
     }
 
@@ -3011,6 +3033,7 @@
         list.classList.add('hidden');
         empty.classList.add('hidden');
         errorState.classList.add('hidden');
+        counter.classList.add('hidden');
         gate.classList.remove('hidden');
         return;
       }
@@ -3039,6 +3062,7 @@
           list.classList.add('hidden');
           empty.classList.add('hidden');
           errorState.classList.add('hidden');
+          counter.classList.add('hidden');
           gate.classList.remove('hidden');
           return;
         }
@@ -3046,6 +3070,7 @@
           list.textContent = '';
           list.classList.add('hidden');
           empty.classList.add('hidden');
+          counter.classList.add('hidden');
           errorText.textContent = err.message || 'Проверьте соединение и попробуйте ещё раз.';
           setSupportErrorLink(container, 'eventsSupport', 'events', err);
           errorState.classList.remove('hidden');

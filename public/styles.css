@@ -1642,6 +1642,18 @@ body.auth-screen .toast {
   --seg-index: 0;
 }
 
+.events-counter {
+  margin: calc(var(--s-8) * -1) var(--s-6) var(--s-14);
+  font-size: var(--font-size-sm);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.events-counter strong {
+  color: var(--ink);
+  font-weight: var(--font-weight-bold);
+}
+
 .segmented.course {
   --seg-count: 4;
 }
