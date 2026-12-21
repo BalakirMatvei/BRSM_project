@@ -454,6 +454,33 @@ class EventsApiTest(unittest.TestCase):
             worker._send_telegram_message = original
             worker._async_sleep = original_sleep
 
+    def test_cancel_finished_event_forbidden(self):
+        finished_id = self._create(title='Завершённое', starts_at=iso(future(2)), ends_at=iso(future(4))).get_json()['event']['id']
+        self.db.conn.execute(
+            'UPDATE events SET starts_at = ?, ends_at = ? WHERE id = ?',
+            (iso(future(-3)), iso(future(-1)), finished_id),
+        )
+        self.db.conn.commit()
+        response = self.client.post(f'/api/admin/events/{finished_id}/cancel', headers=self.headers_admin)
+        self.assertEqual(response.status_code, 409)
+        self.assertIn('завершённое', response.get_json()['error'].lower())
+        status = self.db.conn.execute('SELECT status FROM events WHERE id = ?', (finished_id,)).fetchone()['status']
+        self.assertEqual(status, 'published')
+        no_end_id = self._create(title='Завершённое без конца', starts_at=iso(future(2)), ends_at=None).get_json()['event']['id']
+        self.db.conn.execute('UPDATE events SET starts_at = ? WHERE id = ?', (iso(future(-1)), no_end_id))
+        self.db.conn.commit()
+        no_end = self.client.post(f'/api/admin/events/{no_end_id}/cancel', headers=self.headers_admin)
+        self.assertEqual(no_end.status_code, 409)
+        ongoing_id = self._create(title='Идущее', starts_at=iso(future(2)), ends_at=iso(future(4))).get_json()['event']['id']
+        self.db.conn.execute(
+            'UPDATE events SET starts_at = ?, ends_at = ? WHERE id = ?',
+            (iso(future(-1)), iso(future(1)), ongoing_id),
+        )
+        self.db.conn.commit()
+        ongoing = self.client.post(f'/api/admin/events/{ongoing_id}/cancel', headers=self.headers_admin)
+        self.assertEqual(ongoing.status_code, 200)
+        self.assertEqual(ongoing.get_json()['event']['status'], 'cancelled')
+
     def test_team_signup_flow(self):
         event_id = self._create(capacity=5).get_json()['event']['id']
         self._insert_profile(USER_B, 'Петров Пётр', 'ФК-21', 1, '375331112233')

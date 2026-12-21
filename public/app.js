@@ -881,6 +881,13 @@
     return !Number.isNaN(time) && time <= Date.now();
   }
 
+  function isEventFinished(event) {
+    if (!event) return false;
+    const endValue = event.ends_at || event.starts_at;
+    const time = new Date(endValue).getTime();
+    return !Number.isNaN(time) && time <= Date.now();
+  }
+
   function pluralDays(n) {
     const mod10 = n % 10;
     const mod100 = n % 100;
@@ -2679,9 +2686,10 @@
     editBtn.type = 'button';
     const signupsBtn = el('button', 'btn btn-secondary', 'Список участников');
     signupsBtn.type = 'button';
-    const cancelBtn = el('button', 'btn btn-danger', event.status === 'cancelled' ? 'Мероприятие отменено' : 'Отменить мероприятие');
+    const finished = isEventFinished(event);
+    const cancelBtn = el('button', 'btn btn-danger', event.status === 'cancelled' ? 'Мероприятие отменено' : (finished ? 'Мероприятие завершено' : 'Отменить мероприятие'));
     cancelBtn.type = 'button';
-    cancelBtn.disabled = event.status === 'cancelled';
+    cancelBtn.disabled = event.status === 'cancelled' || finished;
     actions.appendChild(editBtn);
     actions.appendChild(signupsBtn);
     actions.appendChild(cancelBtn);
@@ -2699,7 +2707,7 @@
       openSignupsSheet(event.id, event.title);
     });
     cancelBtn.addEventListener('click', async () => {
-      if (event.status === 'cancelled') return;
+      if (event.status === 'cancelled' || isEventFinished(event)) return;
       const confirmed = await openConfirm({
         title: 'Отменить мероприятие?',
         text: 'Участники увидят пометку «Отменено». Список записавшихся сохранится для истории.',
@@ -4590,7 +4598,7 @@
             editBtn.type = 'button';
             editBtn.addEventListener('click', () => openEventFormSheet(ev, () => { invalidateCache('/api/events'); loadEventsAdmin(); }));
             actions.appendChild(editBtn);
-            if (ev.status !== 'cancelled') {
+            if (ev.status !== 'cancelled' && !isEventFinished(ev)) {
               const cancelBtn = el('button', 'btn btn-sm btn-danger', 'Отменить');
               cancelBtn.type = 'button';
               cancelBtn.addEventListener('click', async () => {

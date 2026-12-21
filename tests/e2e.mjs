@@ -551,6 +551,23 @@ await test('Командная запись: капитан указывает �
   }
 });
 
+await test('Завершённое мероприятие нельзя отменить из меню организатора', async () => {
+  const { context, page } = await openContext({ tgId: ORGANIZER_TG });
+  try {
+    await context.setExtraHTTPHeaders({ 'CF-Connecting-IP': '198.51.100.225' });
+    await page.goto(BASE_URL + '/#/events/16', { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#detailCard:not(.hidden)');
+    await page.waitForSelector('#detailAdmin:not(.hidden)');
+    await page.locator('#detailAdmin').click();
+    await page.waitForSelector('.sheet.show');
+    const cancelBtn = page.locator('.sheet.show .btn-danger');
+    assert.equal(await cancelBtn.textContent(), 'Мероприятие завершено');
+    assert.equal(await cancelBtn.isDisabled(), true);
+  } finally {
+    await context.close();
+  }
+});
+
 await browser.close();
 
 const passed = results.filter(r => r.ok).length;

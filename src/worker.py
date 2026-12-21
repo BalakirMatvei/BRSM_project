@@ -1335,6 +1335,16 @@ def admin_update_event(event_id):
     return jsonify({'ok': True, 'event': _fetch_event(event_id, tg_id)})
 
 
+def _event_finished(event, now=None):
+    if not isinstance(event, dict):
+        return False
+    end_value = event.get('ends_at') or event.get('starts_at')
+    parsed = _parse_utc(end_value)
+    if parsed is None:
+        return False
+    return parsed <= (now or _now_utc())
+
+
 @app.post('/api/admin/events/<int:event_id>/cancel')
 def admin_cancel_event(event_id):
     tg_id, err = _organizer_required()
@@ -1343,6 +1353,10 @@ def admin_cancel_event(event_id):
     existing = _fetch_event(event_id, tg_id)
     if existing is None or not _can_manage_event(tg_id, event_id):
         return jsonify({'ok': False, 'error': 'Мероприятие не найдено'}), 404
+    if existing['status'] == 'cancelled':
+        return jsonify({'ok': True, 'event': existing})
+    if _event_finished(existing):
+        return jsonify({'ok': False, 'error': 'Нельзя отменить завершённое мероприятие'}), 409
     run_sync(_db().prepare("UPDATE events SET status = 'cancelled' WHERE id = ?").bind(event_id).run())
     _audit(tg_id, 'event.cancel', 'event', event_id)
     return jsonify({'ok': True, 'event': _fetch_event(event_id, tg_id)})
