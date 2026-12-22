@@ -47,6 +47,15 @@
     sport: 'Спорт',
     party: 'Вечеринка'
   };
+  const BRIGADE_DIRECTIONS = {
+    construction: 'Строительный',
+    pedagogical: 'Педагогический',
+    production: 'Производственный',
+    agricultural: 'Сельскохозяйственный',
+    ecological: 'Экологический',
+    service: 'Сервисный',
+    other: 'Другой'
+  };
   const ICON_SUN = '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>';
   const ICON_MOON = '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
 
@@ -304,6 +313,7 @@
     qr: 'QR-код',
     scanner: 'Сканер',
     admin: 'Админ-панель',
+    brigades: 'Студенческие отряды',
     app: 'Приложение'
   };
   const SUPPORT_TYPES = {
@@ -1254,6 +1264,7 @@
       '<main id="cabinetContent" class="hidden">' +
       ticketMarkup('pass') +
       '<a class="menu-card cabinet-menu" href="#/achievements"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="5"/><path d="M8.5 13.5L7 22l5-2.5L17 22l-1.5-8.5"/></svg></span><span class="menu-txt"><strong>Достижения</strong><span>Медали и прогресс активности</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>' +
+      '<a class="menu-card cabinet-menu" id="brigadesCard" href="#/brigades"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="3"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 12h18"/></svg></span><span class="menu-txt"><strong>Студенческие отряды</strong><span>Количество отрядов и дни работы</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>' +
       '<a class="menu-card cabinet-menu support-card" id="supportCard" href="#/support"><span class="ic">' + makeSvg(ICON_CHAT).outerHTML + '</span><span class="menu-txt"><strong>Поддержка</strong><span>Ошибки, идеи и вопросы</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>' +
       '<a class="menu-card cabinet-menu admin-card hidden" id="adminCard" href="#/admin"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg></span><span class="menu-txt"><strong>Панель администратора</strong><span>Люди, роли, события и статистика</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>' +
       '<h2 class="section-title">Данные профиля</h2>' +
@@ -4421,6 +4432,190 @@
     } catch (err) {}
   }
 
+  function renderBrigadesView(container, ctx) {
+    const alive = { value: true };
+    const icon = markup => makeSvg(markup).outerHTML;
+    const directionOptions = Object.keys(BRIGADE_DIRECTIONS).map(key =>
+      '<option value="' + key + '">' + BRIGADE_DIRECTIONS[key] + '</option>'
+    ).join('');
+    container.innerHTML =
+      '<a class="btn btn-ghost back" href="#/cabinet" aria-label="Назад">' + icon(ICON_BACK) + 'Назад</a>' +
+      '<header class="top"><h1>Студенческие отряды</h1><p>Результат работы и учёт трудовых отрядов</p></header>' +
+      '<div id="brigLoading"><div class="skel-list">' + skeletonCards(2) + '</div></div>' +
+      '<section class="state hidden" id="brigGate"><strong>Требуется вход</strong><span>Откройте приложение через Telegram или войдите по логину и паролю.</span><a class="btn btn-primary" href="#/login">Войти</a></section>' +
+      '<section class="state hidden" id="brigError"><strong>Не удалось загрузить данные</strong><span>Проверьте соединение и попробуйте ещё раз.</span><div class="state-actions"><button type="button" class="btn btn-secondary" id="brigRetry">Повторить</button><a class="btn btn-secondary" id="brigSupport" href="' + supportUrl({ type: 'bug', screen: 'brigades', code: 'NO_CONNECTION' }) + '">Написать в поддержку</a></div></section>' +
+      '<div id="brigContent" class="hidden">' +
+        '<section class="brigade-summary" aria-live="polite">' +
+          '<div class="brigade-stat"><strong id="brigCount">0</strong><span id="brigCountLabel">отрядов</span></div>' +
+          '<div class="brigade-stat"><strong id="brigDays">0</strong><span id="brigDaysLabel">дней работы</span></div>' +
+        '</section>' +
+        '<h2 class="section-title">Добавить работу</h2>' +
+        '<form id="brigadeForm" class="brigade-form" novalidate>' +
+          '<div class="group">' +
+            '<div class="cell"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="3"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 12h18"/></svg></span><div class="body"><label for="brigDirection">Направление отряда</label><select id="brigDirection" class="is-empty"><option value="" disabled selected hidden>Выберите направление</option>' + directionOptions + '</select></div></div>' +
+            '<div class="cell"><span class="ic">' + icon(ICON_USERS) + '</span><div class="body"><label for="brigName">Название отряда</label><input id="brigName" name="brigade_name" maxlength="100" autocomplete="off" placeholder="Например, «Заря»"></div></div>' +
+            '<div class="cell"><span class="ic">' + icon(ICON_PIN) + '</span><div class="body"><label for="brigWorkplace">Место работы</label><input id="brigWorkplace" name="workplace" maxlength="120" autocomplete="off" placeholder="Организация или объект"></div></div>' +
+            '<div class="cell"><span class="ic">' + icon(ICON_PERSON) + '</span><div class="body"><label for="brigPosition">Должность</label><input id="brigPosition" name="position" maxlength="100" autocomplete="off" placeholder="Кем работали"></div></div>' +
+            '<div class="cell"><span class="ic">' + icon(ICON_CALENDAR) + '</span><div class="body"><label for="brigStarted">Начало работы</label><input id="brigStarted" name="started_on" type="date" inputmode="numeric"></div></div>' +
+            '<div class="cell"><span class="ic">' + icon(ICON_CALENDAR) + '</span><div class="body"><label for="brigEnded">Окончание работы</label><input id="brigEnded" name="ended_on" type="date" inputmode="numeric"></div></div>' +
+          '</div>' +
+          '<p class="form-hint">Количество дней рассчитается автоматически, оба дня включаются в счёт.</p>' +
+          '<div class="brigade-submit"><button type="submit" class="btn btn-primary btn-block" id="brigSave">Добавить</button></div>' +
+        '</form>' +
+        '<div id="brigListWrap" class="hidden">' +
+          '<h2 class="section-title">Мои записи</h2>' +
+          '<div class="admin-list" id="brigList"></div>' +
+        '</div>' +
+      '</div>';
+
+    const form = container.querySelector('#brigadeForm');
+    const dirSelect = container.querySelector('#brigDirection');
+    const listWrap = container.querySelector('#brigListWrap');
+    const listEl = container.querySelector('#brigList');
+    let items = [];
+
+    dirSelect.addEventListener('change', () => {
+      dirSelect.classList.toggle('is-empty', !dirSelect.value);
+    });
+
+    function plural(n, forms) {
+      const m = Math.abs(n) % 10;
+      const h = Math.abs(n) % 100;
+      return h > 10 && h < 20 ? forms[2] : (m === 1 ? forms[0] : (m > 1 && m < 5 ? forms[1] : forms[2]));
+    }
+
+    function formatIsoDate(value) {
+      const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || '');
+      return match ? match[3] + '.' + match[2] + '.' + match[1] : (value || '');
+    }
+
+    function renderList() {
+      listWrap.classList.toggle('hidden', !items.length);
+      listEl.innerHTML = '';
+      items.forEach(item => {
+        const node = el('div', 'admin-item brigade-item');
+        node.appendChild(el('span', 'role-badge', item.direction_label));
+        node.appendChild(el('strong', '', item.brigade_name));
+        node.appendChild(el('span', '', item.workplace + ' · ' + item.position));
+        node.appendChild(el('span', '', formatIsoDate(item.started_on) + ' — ' + formatIsoDate(item.ended_on) + ' · ' + item.days + ' ' + plural(item.days, ['день', 'дня', 'дней'])));
+        const actions = el('div', 'row-actions');
+        const delBtn = el('button', 'btn btn-sm btn-danger', 'Удалить');
+        delBtn.type = 'button';
+        delBtn.addEventListener('click', async () => {
+          const ok = await openConfirm({
+            title: 'Удалить запись?',
+            text: 'Запись о работе в отряде «' + item.brigade_name + '» будет удалена.',
+            okLabel: 'Удалить',
+            cancelLabel: 'Отмена'
+          });
+          if (!ok) return;
+          setLoading(delBtn, true);
+          try {
+            const data = await apiJson('/api/brigades/' + item.id, { method: 'DELETE' });
+            if (!alive.value) return;
+            apply(data);
+            haptic('success');
+            showToast('Запись удалена');
+          } catch (err) {
+            if (!alive.value) return;
+            setLoading(delBtn, false);
+            haptic('error');
+            showToast(err.message || 'Не удалось удалить', true);
+          }
+        });
+        actions.appendChild(delBtn);
+        node.appendChild(actions);
+        listEl.appendChild(node);
+      });
+    }
+
+    function apply(data) {
+      items = Array.isArray(data.items) ? data.items : [];
+      const count = Number(data.count) || 0;
+      const days = Number(data.days) || 0;
+      container.querySelector('#brigCount').textContent = String(count);
+      container.querySelector('#brigCountLabel').textContent = plural(count, ['отряд', 'отряда', 'отрядов']);
+      container.querySelector('#brigDays').textContent = String(days);
+      container.querySelector('#brigDaysLabel').textContent = plural(days, ['день работы', 'дня работы', 'дней работы']);
+      renderList();
+    }
+
+    async function load() {
+      container.querySelector('#brigLoading').classList.remove('hidden');
+      ['brigGate', 'brigError', 'brigContent'].forEach(id => container.querySelector('#' + id).classList.add('hidden'));
+      try {
+        const data = await apiJson('/api/brigades');
+        if (!alive.value) return;
+        container.querySelector('#brigLoading').classList.add('hidden');
+        container.querySelector('#brigContent').classList.remove('hidden');
+        apply(data);
+      } catch (err) {
+        if (!alive.value) return;
+        container.querySelector('#brigLoading').classList.add('hidden');
+        if (err && err.status === 401) container.querySelector('#brigGate').classList.remove('hidden');
+        else {
+          setSupportErrorLink(container, 'brigSupport', 'brigades', err);
+          container.querySelector('#brigError').classList.remove('hidden');
+        }
+      }
+      ctx.restoreScroll();
+    }
+
+    container.querySelector('#brigRetry').addEventListener('click', load);
+
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      const submitBtn = container.querySelector('#brigSave');
+      const payload = {
+        direction: dirSelect.value,
+        brigade_name: container.querySelector('#brigName').value.trim(),
+        workplace: container.querySelector('#brigWorkplace').value.trim(),
+        position: container.querySelector('#brigPosition').value.trim(),
+        started_on: container.querySelector('#brigStarted').value,
+        ended_on: container.querySelector('#brigEnded').value
+      };
+      if (!payload.direction) {
+        haptic('error');
+        showToast('Выберите направление отряда', true);
+        dirSelect.focus();
+        return;
+      }
+      if (!payload.brigade_name || !payload.workplace || !payload.position || !payload.started_on || !payload.ended_on) {
+        haptic('error');
+        showToast('Заполните все поля', true);
+        return;
+      }
+      if (payload.ended_on < payload.started_on) {
+        haptic('error');
+        showToast('Дата окончания не может быть раньше даты начала', true);
+        return;
+      }
+      setLoading(submitBtn, true);
+      try {
+        const data = await apiJson('/api/brigades', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        if (!alive.value) return;
+        setLoading(submitBtn, false);
+        apply(data);
+        form.reset();
+        dirSelect.classList.add('is-empty');
+        haptic('success');
+        showToast('Работа добавлена');
+      } catch (err) {
+        if (!alive.value) return;
+        setLoading(submitBtn, false);
+        haptic('error');
+        showToast(err.message || 'Не удалось сохранить', true);
+      }
+    });
+
+    load();
+    return () => { alive.value = false; };
+  }
+
   function renderAdminView(container, params, ctx) {
     const alive = { value: true };
     const segments = Array.isArray(params.segments) ? params.segments : [];
@@ -4832,7 +5027,7 @@
 
   function currentRoute() {
     const hash = location.hash || '';
-    const match = hash.match(/^#\/(cabinet|events|achievements|register|login|qr|scanner|admin|support)(?:\/([^?]*))?(?:\?([^#]*))?$/);
+    const match = hash.match(/^#\/(cabinet|events|achievements|brigades|register|login|qr|scanner|admin|support)(?:\/([^?]*))?(?:\?([^#]*))?$/);
     if (!match) return { name: 'events', params: {}, raw: '#/events' };
     const rest = (match[2] || '').replace(/\/$/, '');
     const params = {};
@@ -4874,7 +5069,7 @@
   let backBound = false;
   let lastBackVisible = null;
   function updateBackButton(route) {
-    const visible = (route.name === 'events' && !!route.params.id) || route.name === 'qr' || route.name === 'admin' || route.name === 'support';
+    const visible = (route.name === 'events' && !!route.params.id) || route.name === 'qr' || route.name === 'admin' || route.name === 'support' || route.name === 'brigades';
     recordDebug(debugState.backButton, { action: visible ? 'show' : 'hide' });
     if (!tg || !tg.BackButton) return;
     try {
@@ -4912,6 +5107,7 @@
     try {
       if (route.name === 'cabinet') currentCleanup = renderCabinetView(viewEl, ctx);
       else if (route.name === 'achievements') currentCleanup = renderAchievementsView(viewEl, ctx);
+      else if (route.name === 'brigades') currentCleanup = renderBrigadesView(viewEl, ctx);
       else if (route.name === 'register') currentCleanup = renderRegisterView(viewEl, ctx);
       else if (route.name === 'login') currentCleanup = renderLoginView(viewEl, ctx);
       else if (route.name === 'events') currentCleanup = renderEventsView(viewEl, route.params, ctx);

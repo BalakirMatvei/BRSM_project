@@ -265,6 +265,56 @@ class RolesQrTest(unittest.TestCase):
         self.assertEqual(stats['directions'], 3)
         self.assertIn('everywhere', stats['earned'])
 
+    def test_student_brigades_api(self):
+        self.assertEqual(self.client.get('/api/brigades').status_code, 401)
+        self.assertEqual(self.client.post('/api/brigades', json={}).status_code, 401)
+        self.assertEqual(self.client.delete('/api/brigades/1').status_code, 401)
+        headers = self.h_student
+        start = (self.now - timedelta(days=20)).date()
+        end = (self.now - timedelta(days=11)).date()
+        initial = self.client.get('/api/brigades', headers=headers)
+        self.assertEqual(initial.status_code, 200)
+        self.assertEqual(initial.get_json()['count'], 0)
+        self.assertEqual(initial.get_json()['days'], 0)
+        payload = {
+            'direction': 'construction',
+            'brigade_name': 'Заря',
+            'workplace': 'Гродногазстрой',
+            'position': 'Плотник',
+            'started_on': start.isoformat(),
+            'ended_on': end.isoformat(),
+        }
+        created = self.client.post('/api/brigades', json=payload, headers=headers)
+        self.assertEqual(created.status_code, 200)
+        data = created.get_json()
+        self.assertEqual(data['count'], 1)
+        self.assertEqual(data['days'], 10)
+        self.assertEqual(len(data['items']), 1)
+        item = data['items'][0]
+        self.assertEqual(item['days'], 10)
+        self.assertEqual(item['direction_label'], 'Строительный')
+        second = dict(payload, direction='pedagogical', brigade_name='Радуга', started_on=(self.now - timedelta(days=10)).date().isoformat(), ended_on=(self.now - timedelta(days=6)).date().isoformat())
+        data = self.client.post('/api/brigades', json=second, headers=headers).get_json()
+        self.assertEqual(data['count'], 2)
+        self.assertEqual(data['days'], 15)
+        bad_cases = (
+            dict(payload, direction='unknown'),
+            dict(payload, ended_on=(start - timedelta(days=1)).isoformat()),
+            dict(payload, started_on='2026-13-40'),
+            dict(payload, ended_on=(self.now + timedelta(days=5)).date().isoformat()),
+            dict(payload, brigade_name=''),
+        )
+        for bad in bad_cases:
+            response = self.client.post('/api/brigades', json=bad, headers=headers)
+            self.assertEqual(response.status_code, 400, bad)
+        other = self.client.delete('/api/brigades/' + str(item['id']), headers=self.h_student_b)
+        self.assertEqual(other.status_code, 404)
+        removed = self.client.delete('/api/brigades/' + str(item['id']), headers=headers)
+        self.assertEqual(removed.status_code, 200)
+        data = removed.get_json()
+        self.assertEqual(data['count'], 1)
+        self.assertEqual(data['days'], 5)
+
     def test_admin_panel_users_stats_audit_export(self):
         users = self.client.get('/api/admin/users?q=Иван', headers=self.h_admin)
         self.assertEqual(users.status_code, 200)

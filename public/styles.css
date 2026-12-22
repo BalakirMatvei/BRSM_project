@@ -2824,3 +2824,50 @@ html.theme-animating * {
     transform: none !important;
   }
 }
+
+.brigade-summary {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s-12);
+  margin: var(--s-8) 0 var(--s-4);
+}
+
+.brigade-stat {
+  display: grid;
+  justify-items: center;
+  gap: var(--s-2);
+  padding: var(--s-18) var(--s-12);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  box-shadow: var(--ui-ring), var(--ui-shadow);
+  text-align: center;
+}
+
+.brigade-stat strong {
+  font-size: var(--font-size-2xl);
+  font-weight: var(--font-weight-extrabold);
+  line-height: 1.05;
+  color: var(--link-red);
+  font-variant-numeric: tabular-nums;
+}
+
+.brigade-stat span {
+  font-size: var(--font-size-sm);
+  color: var(--muted);
+}
+
+.brigade-form .form-hint {
+  margin: var(--s-10) var(--s-6) 0;
+}
+
+.brigade-submit {
+  margin-top: var(--s-16);
+}
+
+.brigade-submit .btn {
+  width: 100%;
+}
+
+.brigade-item .row-actions .btn {
+  width: auto;
+}

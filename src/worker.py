@@ -75,6 +75,16 @@ EVENT_DIRECTIONS = {
     'sport': 'Спорт',
     'party': 'Вечеринка',
 }
+BRIGADE_DIRECTIONS = {
+    'construction': 'Строительный',
+    'pedagogical': 'Педагогический',
+    'production': 'Производственный',
+    'agricultural': 'Сельскохозяйственный',
+    'ecological': 'Экологический',
+    'service': 'Сервисный',
+    'other': 'Другой',
+}
+MAX_BRIGADES = 20
 ACHIEVEMENT_TITLES = {
     'first': 'Первый шаг',
     'five': 'Активист',
@@ -1063,6 +1073,124 @@ def delete_me():
     run_sync(db.prepare('DELETE FROM rate_limits WHERE bucket_key = ?').bind('bot:cmd:' + str(tg_id)).run())
     run_sync(db.prepare('DELETE FROM bot_user_state WHERE tg_id = ?').bind(tg_id).run())
     return jsonify({'ok': True})
+
+
+def _brigades_payload(tg_id):
+    res = run_sync(
+        _db()
+        .prepare(
+            'SELECT id, direction, brigade_name, workplace, position, started_on, ended_on, days, created_at '
+            'FROM student_brigades WHERE tg_id = ? ORDER BY started_on DESC, id DESC'
+        )
+        .bind(tg_id)
+        .all()
+    )
+    rows = getattr(res, 'results', res) or []
+    items = []
+    for row in rows:
+        direction = str(getattr(row, 'direction', '') or '')
+        items.append({
+            'id': int(getattr(row, 'id', 0) or 0),
+            'direction': direction,
+            'direction_label': BRIGADE_DIRECTIONS.get(direction, direction),
+            'brigade_name': getattr(row, 'brigade_name', '') or '',
+            'workplace': getattr(row, 'workplace', '') or '',
+            'position': getattr(row, 'position', '') or '',
+            'started_on': getattr(row, 'started_on', '') or '',
+            'ended_on': getattr(row, 'ended_on', '') or '',
+            'days': int(getattr(row, 'days', 0) or 0),
+            'created_at': getattr(row, 'created_at', None),
+        })
+    return {'ok': True, 'count': len(items), 'days': sum(item['days'] for item in items), 'items': items}
+
+
+def _parse_brigade_date(value):
+    if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', value or ''):
+        return None
+    try:
+        parsed = datetime.strptime(value, '%Y-%m-%d').date()
+    except ValueError:
+        return None
+    today = _now_utc().astimezone(timezone(timedelta(hours=3))).date()
+    if parsed < datetime(2000, 1, 1).date() or parsed > today:
+        return None
+    return parsed
+
+
+@app.get('/api/brigades')
+def list_brigades():
+    tg_id, err = _auth_required()
+    if err is not None:
+        return err
+    return jsonify(_brigades_payload(tg_id))
+
+
+@app.post('/api/brigades')
+def add_brigade():
+    tg_id, err = _auth_required()
+    if err is not None:
+        return err
+    data, body_error = _read_json_object()
+    if body_error is not None:
+        return body_error
+    for key in ('direction', 'brigade_name', 'workplace', 'position', 'started_on', 'ended_on'):
+        if not isinstance(data.get(key), str):
+            return jsonify({'ok': False, 'error': 'Некорректные данные'}), 400
+    direction = data.get('direction').strip()
+    brigade_name = _clean(data.get('brigade_name'))
+    workplace = _clean(data.get('workplace'))
+    position = _clean(data.get('position'))
+    started_on = data.get('started_on').strip()
+    ended_on = data.get('ended_on').strip()
+    if direction not in BRIGADE_DIRECTIONS:
+        return jsonify({'ok': False, 'error': 'Выберите направление отряда'}), 400
+    if not all((brigade_name, workplace, position, started_on, ended_on)):
+        return jsonify({'ok': False, 'error': 'Заполните все поля'}), 400
+    if len(brigade_name) > 100 or len(workplace) > 120 or len(position) > 100:
+        return jsonify({'ok': False, 'error': 'Слишком длинное значение'}), 400
+    starts = _parse_brigade_date(started_on)
+    ends = _parse_brigade_date(ended_on)
+    if starts is None or ends is None:
+        return jsonify({'ok': False, 'error': 'Укажите корректные даты начала и окончания'}), 400
+    if ends < starts:
+        return jsonify({'ok': False, 'error': 'Дата окончания не может быть раньше даты начала'}), 400
+    days = (ends - starts).days + 1
+    if days > 366:
+        return jsonify({'ok': False, 'error': 'Слишком длительный срок работы'}), 400
+    db = _db()
+    count_row = run_sync(
+        db.prepare('SELECT COUNT(*) AS c FROM student_brigades WHERE tg_id = ?').bind(tg_id).first()
+    )
+    if int(getattr(count_row, 'c', 0) or 0) >= MAX_BRIGADES:
+        return jsonify({'ok': False, 'error': 'Достигнут лимит записей'}), 400
+    now_iso = _iso_utc(_now_utc())
+    run_sync(
+        db.prepare(
+            'INSERT INTO student_brigades '
+            '(tg_id, direction, brigade_name, workplace, position, started_on, ended_on, days, created_at) '
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        )
+        .bind(tg_id, direction, brigade_name, workplace, position, started_on, ended_on, days, now_iso)
+        .run()
+    )
+    return jsonify(_brigades_payload(tg_id))
+
+
+@app.delete('/api/brigades/<int:brigade_id>')
+def delete_brigade(brigade_id):
+    tg_id, err = _auth_required()
+    if err is not None:
+        return err
+    db = _db()
+    existing = run_sync(
+        db.prepare('SELECT id FROM student_brigades WHERE id = ? AND tg_id = ?').bind(brigade_id, tg_id).first()
+    )
+    if existing is None:
+        return jsonify({'ok': False, 'error': 'Запись не найдена'}), 404
+    run_sync(
+        db.prepare('DELETE FROM student_brigades WHERE id = ? AND tg_id = ?').bind(brigade_id, tg_id).run()
+    )
+    return jsonify(_brigades_payload(tg_id))
 
 
 @app.get('/api/events')
