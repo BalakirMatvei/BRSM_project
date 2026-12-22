@@ -1,5 +1,5 @@
 window.BRSM_CONFIG = {
   SUPPORT_USERNAME: 'brsm_grsu',
-  APP_VERSION: '1.0.1',
+  APP_VERSION: '1.0.2',
   SUPPORT_REPLY_HINT: ''
 };

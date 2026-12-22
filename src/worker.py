@@ -8,7 +8,7 @@ import logging
 import re
 import secrets
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import parse_qsl, urlparse
 
 from flask import Flask, g, jsonify, request
@@ -1139,10 +1139,19 @@ def delete_me():
     return jsonify({'ok': True})
 
 
+def _parse_brigade_date_only(value):
+    if not isinstance(value, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', value):
+        return None
+    try:
+        return datetime.strptime(value, '%Y-%m-%d').date()
+    except ValueError:
+        return None
+
+
 def _brigades_payload(tg_id):
+    db = _db()
     res = run_sync(
-        _db()
-        .prepare(
+        db.prepare(
             'SELECT id, direction, brigade_name, workplace, position, started_on, ended_on, days, created_at '
             'FROM student_brigades WHERE tg_id = ? ORDER BY started_on DESC, id DESC'
         )
@@ -1150,9 +1159,27 @@ def _brigades_payload(tg_id):
         .all()
     )
     rows = getattr(res, 'results', res) or []
+    today = _now_utc().astimezone(timezone(timedelta(hours=3))).date()
+    year = today.year
+    year_start = date(year, 1, 1)
+    year_end = date(year, 12, 31)
     items = []
+    year_count = 0
+    year_days = 0
     for row in rows:
         direction = str(getattr(row, 'direction', '') or '')
+        started_raw = getattr(row, 'started_on', '') or ''
+        ended_raw = getattr(row, 'ended_on', '') or ''
+        started = _parse_brigade_date_only(started_raw)
+        ended = _parse_brigade_date_only(ended_raw)
+        in_year = False
+        if started is not None and ended is not None:
+            overlap_start = max(started, year_start)
+            overlap_end = min(ended, year_end)
+            if overlap_start <= overlap_end:
+                in_year = True
+                year_count += 1
+                year_days += (overlap_end - overlap_start).days + 1
         items.append({
             'id': int(getattr(row, 'id', 0) or 0),
             'direction': direction,
@@ -1160,12 +1187,58 @@ def _brigades_payload(tg_id):
             'brigade_name': getattr(row, 'brigade_name', '') or '',
             'workplace': getattr(row, 'workplace', '') or '',
             'position': getattr(row, 'position', '') or '',
-            'started_on': getattr(row, 'started_on', '') or '',
-            'ended_on': getattr(row, 'ended_on', '') or '',
+            'started_on': started_raw,
+            'ended_on': ended_raw,
             'days': int(getattr(row, 'days', 0) or 0),
+            'in_year': in_year,
+            'completed': bool(ended is not None and ended <= today),
             'created_at': getattr(row, 'created_at', None),
         })
-    return {'ok': True, 'count': len(items), 'days': sum(item['days'] for item in items), 'items': items}
+    names_res = run_sync(
+        db.prepare(
+            "SELECT brigade_name, COUNT(*) AS c FROM student_brigades "
+            "WHERE brigade_name <> '' GROUP BY brigade_name ORDER BY c DESC, brigade_name ASC LIMIT 200"
+        ).all()
+    )
+    names = []
+    seen_names = set()
+    for row in (getattr(names_res, 'results', names_res) or []):
+        name = _clean(getattr(row, 'brigade_name', ''))
+        key = name.lower()
+        if not name or key in seen_names:
+            continue
+        seen_names.add(key)
+        names.append(name)
+        if len(names) >= 100:
+            break
+    profile_row = run_sync(
+        db.prepare(
+            'SELECT full_name, group_name, course, faculty, brsm_ticket FROM profiles WHERE tg_id = ?'
+        )
+        .bind(tg_id)
+        .first()
+    )
+    profile = {}
+    if profile_row is not None:
+        course = getattr(profile_row, 'course', None)
+        profile = {
+            'full_name': getattr(profile_row, 'full_name', '') or '',
+            'group_name': getattr(profile_row, 'group_name', '') or '',
+            'course': int(course) if course is not None else None,
+            'faculty': getattr(profile_row, 'faculty', '') or '',
+            'brsm_ticket': getattr(profile_row, 'brsm_ticket', '') or '',
+        }
+    return {
+        'ok': True,
+        'count': len(items),
+        'days': sum(item['days'] for item in items),
+        'year': year,
+        'year_count': year_count,
+        'year_days': year_days,
+        'names': names,
+        'profile': profile,
+        'items': items,
+    }
 
 
 def _short_student_name(full_name):

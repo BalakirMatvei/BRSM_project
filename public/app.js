@@ -4783,6 +4783,7 @@
 
   function renderBrigadesView(container, ctx) {
     const alive = { value: true };
+    const currentYear = new Date().getFullYear();
     const icon = markup => makeSvg(markup).outerHTML;
     const directionOptions = Object.keys(BRIGADE_DIRECTIONS).map(key =>
       '<option value="' + key + '">' + BRIGADE_DIRECTIONS[key] + '</option>'
@@ -4798,11 +4799,18 @@
           '<div class="brigade-stat"><strong id="brigCount">0</strong><span id="brigCountLabel">отрядов</span></div>' +
           '<div class="brigade-stat"><strong id="brigDays">0</strong><span id="brigDaysLabel">дней работы</span></div>' +
         '</section>' +
+        '<section class="brigade-year" aria-live="polite">' +
+          '<span class="brigade-year-title">Личный итог за <strong id="brigYear">' + currentYear + '</strong> год</span>' +
+          '<div class="brigade-year-values">' +
+            '<div class="brigade-year-value"><strong id="brigYearCount">0</strong><span id="brigYearCountLabel">отрядов</span></div>' +
+            '<div class="brigade-year-value"><strong id="brigYearDays">0</strong><span id="brigYearDaysLabel">дней работы</span></div>' +
+          '</div>' +
+        '</section>' +
         '<h2 class="section-title">Добавить работу</h2>' +
         '<form id="brigadeForm" class="brigade-form" novalidate>' +
           '<div class="group">' +
             '<div class="cell"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="3"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 12h18"/></svg></span><div class="body"><label for="brigDirection">Направление отряда</label><select id="brigDirection" class="is-empty"><option value="" disabled selected hidden>Выберите направление</option>' + directionOptions + '</select></div></div>' +
-            '<div class="cell"><span class="ic">' + icon(ICON_USERS) + '</span><div class="body"><label for="brigName">Название отряда</label><input id="brigName" name="brigade_name" maxlength="100" autocomplete="off" placeholder="Например, «Заря»"></div></div>' +
+            '<div class="cell"><span class="ic">' + icon(ICON_USERS) + '</span><div class="body"><label for="brigName">Название отряда</label><input id="brigName" name="brigade_name" maxlength="100" autocomplete="off" placeholder="Например, «Заря»"><button type="button" class="brig-name-pick hidden" id="brigNamePick">Выбрать из списка</button></div></div>' +
             '<div class="cell"><span class="ic">' + icon(ICON_PIN) + '</span><div class="body"><label for="brigWorkplace">Место работы</label><input id="brigWorkplace" name="workplace" maxlength="120" autocomplete="off" placeholder="Организация или объект"></div></div>' +
             '<div class="cell"><span class="ic">' + icon(ICON_PERSON) + '</span><div class="body"><label for="brigPosition">Должность</label><input id="brigPosition" name="position" maxlength="100" autocomplete="off" placeholder="Кем работали"></div></div>' +
             '<div class="cell"><span class="ic">' + icon(ICON_CALENDAR) + '</span><div class="body"><label for="brigStarted">Начало работы</label><input id="brigStarted" name="started_on" type="date" inputmode="numeric"></div></div>' +
@@ -4815,16 +4823,60 @@
           '<h2 class="section-title">Мои записи</h2>' +
           '<div class="admin-list" id="brigList"></div>' +
         '</div>' +
+        '<section class="brigade-verify" id="brigVerify">' +
+          '<h2 class="section-title">Верификация</h2>' +
+          '<p class="brigade-verify-desc">Отправьте одну заявку со всеми записями за <span id="brigVerifyYear">' + currentYear + '</span> год в чат <strong>@' + SUPPORT_USERNAME + '</strong>. После проверки данные подтвердят.</p>' +
+          '<p class="form-hint" id="brigVerifyHint"></p>' +
+          '<div class="brigade-verify-actions">' +
+            '<button type="button" class="btn btn-primary btn-block" id="brigVerifySend">Отправить заявку на верификацию</button>' +
+            '<button type="button" class="btn btn-secondary btn-block" id="brigVerifyCopy">' + icon(ICON_COPY) + 'Скопировать текст заявки</button>' +
+          '</div>' +
+          '<p class="support-hint">Откроется чат с @' + SUPPORT_USERNAME + ' — нажмите «Отправить» в Telegram. Если текст не подставился, скопируйте его кнопкой выше.</p>' +
+        '</section>' +
       '</div>';
 
     const form = container.querySelector('#brigadeForm');
     const dirSelect = container.querySelector('#brigDirection');
     const listWrap = container.querySelector('#brigListWrap');
     const listEl = container.querySelector('#brigList');
+    const nameInput = container.querySelector('#brigName');
+    const namePickBtn = container.querySelector('#brigNamePick');
+    const verifyYearEl = container.querySelector('#brigVerifyYear');
+    const verifyHint = container.querySelector('#brigVerifyHint');
+    const verifySendBtn = container.querySelector('#brigVerifySend');
+    const verifyCopyBtn = container.querySelector('#brigVerifyCopy');
     let items = [];
+    let names = [];
+    let profile = null;
+    let year = new Date().getFullYear();
+    let yearDaysValue = 0;
 
     dirSelect.addEventListener('change', () => {
       dirSelect.classList.toggle('is-empty', !dirSelect.value);
+    });
+
+    namePickBtn.addEventListener('click', () => {
+      if (!names.length) return;
+      const sheet = el('div', 'sheet');
+      sheet.setAttribute('role', 'dialog');
+      sheet.setAttribute('aria-modal', 'true');
+      sheet.setAttribute('aria-labelledby', 'brigNameSheetTitle');
+      sheet.appendChild(el('div', 'grab'));
+      sheet.appendChild(sheetHeader('Выберите отряд', 'brigNameSheetTitle'));
+      sheet.appendChild(el('p', 'sheet-sub', 'Нажмите на название, чтобы подставить его в поле. Своё название тоже можно ввести вручную.'));
+      const nameList = el('div', 'brig-name-list');
+      names.forEach(name => {
+        const option = el('button', 'brig-name-option', name);
+        option.type = 'button';
+        option.addEventListener('click', () => {
+          nameInput.value = name;
+          closeSheet(sheet);
+          try { nameInput.focus(); } catch (err) {}
+        });
+        nameList.appendChild(option);
+      });
+      sheet.appendChild(nameList);
+      openSheet(sheet);
     });
 
     function plural(n, forms) {
@@ -4878,15 +4930,73 @@
       });
     }
 
+    function yearItems() {
+      return items.filter(item => item.in_year === true);
+    }
+
+    function buildBrigadeVerifyMessage() {
+      const list = yearItems();
+      const fullName = profile && profile.full_name ? cleanProfileValue(profile.full_name) : '—';
+      const groupName = profile && profile.group_name ? cleanProfileValue(profile.group_name) : '—';
+      const lines = [];
+      lines.push('Заявка на верификацию студенческих отрядов');
+      lines.push('Год: ' + year);
+      lines.push('');
+      lines.push('Данные профиля:');
+      lines.push('ФИО: ' + fullName);
+      lines.push('Группа: ' + groupName);
+      if (profile && profile.course) lines.push('Курс: ' + profile.course);
+      if (profile && profile.faculty) lines.push('Факультет: ' + cleanProfileValue(profile.faculty));
+      lines.push('Номер билета: ' + (profile && profile.brsm_ticket ? cleanProfileValue(profile.brsm_ticket) : '—'));
+      lines.push('');
+      lines.push('Записи о работе:');
+      list.forEach((item, index) => {
+        lines.push((index + 1) + '. ' + item.direction_label + ' отряд «' + item.brigade_name + '»');
+        lines.push('Место работы: ' + item.workplace);
+        lines.push('Должность: ' + item.position);
+        lines.push('Период: ' + formatIsoDate(item.started_on) + ' — ' + formatIsoDate(item.ended_on) + ' (' + item.days + ' ' + plural(item.days, ['день', 'дня', 'дней']) + ')');
+        lines.push('');
+      });
+      lines.push('Итого за ' + year + ' год: ' + list.length + ' ' + plural(list.length, ['отряд', 'отряда', 'отрядов']) + ', ' + yearDaysValue + ' ' + plural(yearDaysValue, ['день', 'дня', 'дней']) + '.');
+      lines.push('');
+      lines.push('Прошу проверить данные.');
+      return lines.join('\n');
+    }
+
+    function updateVerify() {
+      const list = yearItems();
+      const has = list.length > 0;
+      verifyYearEl.textContent = String(year);
+      verifySendBtn.disabled = !has;
+      verifyCopyBtn.disabled = !has;
+      if (!has) {
+        verifyHint.textContent = 'Пока нет записей о работе в отрядах за ' + year + ' год. Добавьте работу, чтобы отправить заявку.';
+      } else {
+        verifyHint.textContent = 'К отправке: ' + list.length + ' ' + plural(list.length, ['запись', 'записи', 'записей']) + ' за ' + year + ' год · всего ' + yearDaysValue + ' ' + plural(yearDaysValue, ['день', 'дня', 'дней']) + ' работы.';
+      }
+    }
+
     function apply(data) {
       items = Array.isArray(data.items) ? data.items : [];
+      names = Array.isArray(data.names) ? data.names : [];
+      profile = data.profile && typeof data.profile === 'object' ? data.profile : null;
+      year = Number(data.year) || new Date().getFullYear();
+      yearDaysValue = Number(data.year_days) || 0;
       const count = Number(data.count) || 0;
       const days = Number(data.days) || 0;
+      const yearCount = Number(data.year_count) || 0;
       container.querySelector('#brigCount').textContent = String(count);
       container.querySelector('#brigCountLabel').textContent = plural(count, ['отряд', 'отряда', 'отрядов']);
       container.querySelector('#brigDays').textContent = String(days);
       container.querySelector('#brigDaysLabel').textContent = plural(days, ['день работы', 'дня работы', 'дней работы']);
+      container.querySelector('#brigYear').textContent = String(year);
+      container.querySelector('#brigYearCount').textContent = String(yearCount);
+      container.querySelector('#brigYearCountLabel').textContent = plural(yearCount, ['отряд', 'отряда', 'отрядов']);
+      container.querySelector('#brigYearDays').textContent = String(yearDaysValue);
+      container.querySelector('#brigYearDaysLabel').textContent = plural(yearDaysValue, ['день работы', 'дня работы', 'дней работы']);
+      namePickBtn.classList.toggle('hidden', !names.length);
       renderList();
+      updateVerify();
     }
 
     async function load() {
@@ -4912,12 +5022,32 @@
 
     container.querySelector('#brigRetry').addEventListener('click', load);
 
+    verifySendBtn.addEventListener('click', () => {
+      if (!yearItems().length) return;
+      const message = buildBrigadeVerifyMessage();
+      haptic('success');
+      openTelegramChat('https://t.me/' + SUPPORT_USERNAME + '?text=' + encodeURIComponent(message));
+      showToast('Чат с @' + SUPPORT_USERNAME + ' открыт — нажмите «Отправить»');
+    });
+
+    verifyCopyBtn.addEventListener('click', async () => {
+      if (!yearItems().length) return;
+      const ok = await copyToClipboard(buildBrigadeVerifyMessage());
+      if (ok) {
+        haptic('success');
+        showToast('Текст заявки скопирован');
+      } else {
+        haptic('error');
+        showToast('Не удалось скопировать текст', true);
+      }
+    });
+
     form.addEventListener('submit', async e => {
       e.preventDefault();
       const submitBtn = container.querySelector('#brigSave');
       const payload = {
         direction: dirSelect.value,
-        brigade_name: container.querySelector('#brigName').value.trim(),
+        brigade_name: nameInput.value.trim(),
         workplace: container.querySelector('#brigWorkplace').value.trim(),
         position: container.querySelector('#brigPosition').value.trim(),
         started_on: container.querySelector('#brigStarted').value,

@@ -3,7 +3,7 @@ import json
 import sys
 import time
 import unittest
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -314,6 +314,60 @@ class RolesQrTest(unittest.TestCase):
         data = removed.get_json()
         self.assertEqual(data['count'], 1)
         self.assertEqual(data['days'], 5)
+
+    def test_student_brigades_year_summary_and_names(self):
+        today = self.now.date()
+        year = today.year
+        old_start = date(year - 1, 6, 1).isoformat()
+        old_end = date(year - 1, 6, 10).isoformat()
+        cur_start_date = today - timedelta(days=4)
+        cur_start = cur_start_date.isoformat()
+        cur_end = today.isoformat()
+        old_payload = {
+            'direction': 'construction',
+            'brigade_name': 'Старый отряд',
+            'workplace': 'Объект',
+            'position': 'Боец',
+            'started_on': old_start,
+            'ended_on': old_end,
+        }
+        old = self.client.post('/api/brigades', json=old_payload, headers=self.h_student)
+        self.assertEqual(old.status_code, 200)
+        old_data = old.get_json()
+        self.assertEqual(old_data['year'], year)
+        self.assertEqual(old_data['year_count'], 0)
+        self.assertEqual(old_data['year_days'], 0)
+        self.assertFalse(old_data['items'][0]['in_year'])
+        self.assertIn('Старый отряд', old_data['names'])
+
+        cur_payload = dict(old_payload, brigade_name='Заря', started_on=cur_start, ended_on=cur_end)
+        cur = self.client.post('/api/brigades', json=cur_payload, headers=self.h_student)
+        self.assertEqual(cur.status_code, 200)
+        data = cur.get_json()
+        overlap_start = max(cur_start_date, date(year, 1, 1))
+        expected_year_days = (today - overlap_start).days + 1
+        self.assertEqual(data['count'], 2)
+        self.assertEqual(data['days'], 10 + 5)
+        self.assertEqual(data['year'], year)
+        self.assertEqual(data['year_count'], 1)
+        self.assertEqual(data['year_days'], expected_year_days)
+        current_item = next(item for item in data['items'] if item['brigade_name'] == 'Заря')
+        old_item = next(item for item in data['items'] if item['brigade_name'] == 'Старый отряд')
+        self.assertTrue(current_item['in_year'])
+        self.assertTrue(current_item['completed'])
+        self.assertFalse(old_item['in_year'])
+        self.assertEqual(data['profile']['full_name'], 'Иванов Иван')
+        self.assertEqual(data['profile']['group_name'], 'ИИ-21')
+        self.assertEqual(data['profile']['brsm_ticket'], '111111')
+
+        other_payload = dict(cur_payload, brigade_name='Радуга')
+        other = self.client.post('/api/brigades', json=other_payload, headers=self.h_student_b)
+        self.assertEqual(other.status_code, 200)
+        names = self.client.get('/api/brigades', headers=self.h_student).get_json()['names']
+        self.assertIn('Заря', names)
+        self.assertIn('Радуга', names)
+        self.assertIn('Старый отряд', names)
+        self.assertEqual(len(names), len(set(name.lower() for name in names)))
 
     def test_brigade_achievements(self):
         periods = ((40, 31), (30, 17), (16, 5))

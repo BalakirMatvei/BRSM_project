@@ -2908,8 +2908,120 @@ html.theme-animating * {
   color: var(--muted);
 }
 
+.brigade-year {
+  display: grid;
+  gap: var(--s-10);
+  margin: var(--s-12) 0 var(--s-4);
+  padding: var(--s-14) var(--s-16);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  box-shadow: var(--ui-ring), var(--ui-shadow);
+}
+
+.brigade-year-title {
+  font-size: var(--font-size-sm);
+  color: var(--muted);
+}
+
+.brigade-year-title strong {
+  color: var(--ink);
+  font-weight: var(--font-weight-bold);
+}
+
+.brigade-year-values {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s-10);
+}
+
+.brigade-year-value {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--s-6);
+}
+
+.brigade-year-value strong {
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-extrabold);
+  line-height: 1.1;
+  color: var(--link-red);
+  font-variant-numeric: tabular-nums;
+}
+
+.brigade-year-value span {
+  font-size: var(--font-size-sm);
+  color: var(--muted);
+}
+
 .brigade-form .form-hint {
   margin: var(--s-10) var(--s-6) 0;
+}
+
+.brig-name-pick {
+  display: block;
+  margin-top: var(--s-2);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--link-red);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  text-align: left;
+  cursor: pointer;
+}
+
+.brig-name-list {
+  display: grid;
+  gap: var(--s-8);
+}
+
+.brig-name-option {
+  width: 100%;
+  padding: var(--s-12) var(--s-14);
+  border: var(--border-line);
+  border-radius: var(--radius-md);
+  background: var(--field);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  text-align: left;
+  cursor: pointer;
+}
+
+.brig-name-option:active {
+  background: var(--tint);
+}
+
+.brigade-verify {
+  margin-top: var(--s-22);
+  padding: var(--s-16);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  box-shadow: var(--ui-ring), var(--ui-shadow);
+}
+
+.brigade-verify-desc {
+  margin: 0 0 var(--s-8);
+  font-size: var(--font-size-md);
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.brigade-verify-desc strong {
+  color: var(--ink);
+}
+
+.brigade-verify-actions {
+  display: grid;
+  gap: var(--s-10);
+  margin-top: var(--s-12);
+}
+
+.brigade-verify-actions .btn {
+  width: 100%;
 }
 
 .brigade-submit {

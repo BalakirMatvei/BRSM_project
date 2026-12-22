@@ -8,6 +8,8 @@ DELETE FROM anonymous_stats;
 DELETE FROM event_reminders;
 DELETE FROM event_signups;
 DELETE FROM events;
+DELETE FROM student_brigades;
+DELETE FROM activity_points;
 DELETE FROM activity_stats;
 DELETE FROM sessions;
 DELETE FROM login_attempts;
