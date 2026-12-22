@@ -341,6 +341,48 @@ class RolesQrTest(unittest.TestCase):
         for code in ('fighter', 'commander', 'pride'):
             self.assertIn(code, stats['earned'])
 
+    def test_activity_points_and_rating(self):
+        self.assertEqual(self.client.get('/api/points').status_code, 401)
+        student = self.client.get('/api/points', headers=self.h_student)
+        self.assertEqual(student.status_code, 200)
+        data = student.get_json()
+        self.assertEqual(data['my_points'], 0)
+        self.assertEqual(data['rating'], [])
+        self.assertFalse(data['can_award'])
+        self.assertEqual(self.client.post('/api/points', json={'tg_id': base.USER_A, 'points': 5}, headers=self.h_student).status_code, 403)
+        self.assertEqual(self.client.get('/api/points/students?q=Иван', headers=self.h_student).status_code, 403)
+        self.assertEqual(self.client.get('/api/points/students?q=Иван', headers=self.h_org).get_json()['students'][0]['tg_id'], base.USER_A)
+        bad_cases = (
+            {'tg_id': base.USER_A, 'points': 0},
+            {'tg_id': base.USER_A, 'points': 1001},
+            {'tg_id': base.USER_A, 'points': 'abc'},
+            {'points': 5},
+            {'tg_id': 123456789, 'points': 5},
+        )
+        for bad in bad_cases:
+            response = self.client.post('/api/points', json=bad, headers=self.h_org)
+            self.assertIn(response.status_code, (400, 404), bad)
+        first = self.client.post('/api/points', json={'tg_id': base.USER_A, 'points': 10, 'reason': 'За мероприятие'}, headers=self.h_org)
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(first.get_json()['total'], 10)
+        second = self.client.post('/api/points', json={'tg_id': base.USER_B, 'points': 5}, headers=self.h_org)
+        self.assertEqual(second.status_code, 200)
+        more = self.client.post('/api/points', json={'tg_id': base.USER_A, 'points': 5}, headers=self.h_admin)
+        self.assertEqual(more.status_code, 200)
+        self.assertEqual(more.get_json()['total'], 15)
+        data = self.client.get('/api/points', headers=self.h_student).get_json()
+        self.assertTrue(data['can_award'] is False)
+        self.assertEqual(data['my_points'], 15)
+        self.assertEqual(len(data['rating']), 2)
+        self.assertEqual(data['rating'][0]['name'], 'Иванов Иван')
+        self.assertEqual(data['rating'][0]['points'], 15)
+        self.assertTrue(data['rating'][0]['is_me'])
+        self.assertEqual(data['rating'][1]['name'], 'Петров Пётр')
+        self.assertEqual(data['rating'][1]['points'], 5)
+        self.assertNotIn('tg_id', data['rating'][0])
+        staff = self.client.get('/api/points', headers=self.h_org).get_json()
+        self.assertTrue(staff['can_award'])
+
     def test_admin_panel_users_stats_audit_export(self):
         users = self.client.get('/api/admin/users?q=Иван', headers=self.h_admin)
         self.assertEqual(users.status_code, 200)

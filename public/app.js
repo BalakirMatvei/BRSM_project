@@ -314,6 +314,7 @@
     scanner: 'Сканер',
     admin: 'Админ-панель',
     brigades: 'Студенческие отряды',
+    points: 'Баллы активности',
     app: 'Приложение'
   };
   const SUPPORT_TYPES = {
@@ -1289,6 +1290,7 @@
       '<main id="cabinetContent" class="hidden">' +
       ticketMarkup('pass') +
       '<a class="menu-card cabinet-menu" href="#/achievements"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="5"/><path d="M8.5 13.5L7 22l5-2.5L17 22l-1.5-8.5"/></svg></span><span class="menu-txt"><strong>Достижения</strong><span>Медали и прогресс активности</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>' +
+      '<a class="menu-card cabinet-menu" id="pointsCard" href="#/points"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6 5.5 6 .9-4.3 4.2 1 6L12 16.8 6.7 19.6l1-6L3.4 9.4l6-.9z"/></svg></span><span class="menu-txt"><strong>Баллы активности</strong><span>Ваши баллы и рейтинг студентов</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>' +
       '<a class="menu-card cabinet-menu" id="brigadesCard" href="#/brigades"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="3"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 12h18"/></svg></span><span class="menu-txt"><strong>Студенческие отряды</strong><span>Количество отрядов и дни работы</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>' +
       '<a class="menu-card cabinet-menu support-card" id="supportCard" href="#/support"><span class="ic">' + makeSvg(ICON_CHAT).outerHTML + '</span><span class="menu-txt"><strong>Поддержка</strong><span>Ошибки, идеи и вопросы</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>' +
       '<a class="menu-card cabinet-menu admin-card hidden" id="adminCard" href="#/admin"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg></span><span class="menu-txt"><strong>Панель администратора</strong><span>Люди, роли, события и статистика</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>' +
@@ -4457,6 +4459,233 @@
     } catch (err) {}
   }
 
+  function renderPointsView(container, ctx) {
+    const alive = { value: true };
+    const icon = markup => makeSvg(markup).outerHTML;
+    container.innerHTML =
+      '<a class="btn btn-ghost back" href="#/cabinet" aria-label="Назад">' + icon(ICON_BACK) + 'Назад</a>' +
+      '<header class="top"><h1>Баллы активности</h1><p>Ваши баллы и рейтинг студентов</p></header>' +
+      '<div id="pointsLoading"><div class="skel-list">' + skeletonCards(3) + '</div></div>' +
+      '<section class="state hidden" id="pointsGate"><strong>Требуется вход</strong><span>Откройте приложение через Telegram или войдите по логину и паролю.</span><a class="btn btn-primary" href="#/login">Войти</a></section>' +
+      '<section class="state hidden" id="pointsError"><strong>Не удалось загрузить данные</strong><span>Проверьте соединение и попробуйте ещё раз.</span><div class="state-actions"><button type="button" class="btn btn-secondary" id="pointsRetry">Повторить</button><a class="btn btn-secondary" id="pointsSupport" href="' + supportUrl({ type: 'bug', screen: 'points', code: 'NO_CONNECTION' }) + '">Написать в поддержку</a></div></section>' +
+      '<div id="pointsContent" class="hidden">' +
+        '<section class="points-hero"><span>Ваши баллы активности</span><strong id="pointsMine">0</strong></section>' +
+        '<h2 class="section-title">Рейтинг</h2>' +
+        '<div id="pointsRating" class="points-rating"></div>' +
+        '<div id="pointsAwardWrap" class="hidden">' +
+          '<h2 class="section-title">Начислить баллы</h2>' +
+          '<form id="pointsForm" class="points-award" novalidate>' +
+            '<div class="group">' +
+              '<div class="cell"><span class="ic">' + icon(ICON_USERS) + '</span><div class="body"><label for="pointsSearch">Студент</label><input id="pointsSearch" type="search" autocomplete="off" placeholder="ФИО, номер билета или группа"></div></div>' +
+            '</div>' +
+            '<div id="pointsResults" class="points-results hidden"></div>' +
+            '<div id="pointsSelected" class="points-selected hidden"></div>' +
+            '<div class="group points-award-group">' +
+              '<div class="cell"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6 5.5 6 .9-4.3 4.2 1 6L12 16.8 6.7 19.6l1-6L3.4 9.4l6-.9z"/></svg></span><div class="body"><label for="pointsAmount">Баллы</label><input id="pointsAmount" type="number" min="1" max="1000" step="1" inputmode="numeric" placeholder="Например, 10"></div></div>' +
+              '<div class="cell"><span class="ic">' + icon(ICON_CHAT) + '</span><div class="body"><label for="pointsReason">Комментарий</label><input id="pointsReason" maxlength="200" autocomplete="off" placeholder="За что начислены баллы (необязательно)"></div></div>' +
+            '</div>' +
+            '<div class="brigade-submit"><button type="submit" class="btn btn-primary btn-block" id="pointsSave">Начислить баллы</button></div>' +
+          '</form>' +
+        '</div>' +
+      '</div>';
+
+    const ratingEl = container.querySelector('#pointsRating');
+    const awardWrap = container.querySelector('#pointsAwardWrap');
+    const form = container.querySelector('#pointsForm');
+    const searchInput = container.querySelector('#pointsSearch');
+    const resultsEl = container.querySelector('#pointsResults');
+    const selectedEl = container.querySelector('#pointsSelected');
+    const amountInput = container.querySelector('#pointsAmount');
+    const reasonInput = container.querySelector('#pointsReason');
+    let selectedStudent = null;
+    let searchTimer = null;
+    let searchSeq = 0;
+
+    function plural(n, forms) {
+      const m = Math.abs(n) % 10;
+      const h = Math.abs(n) % 100;
+      return h > 10 && h < 20 ? forms[2] : (m === 1 ? forms[0] : (m > 1 && m < 5 ? forms[1] : forms[2]));
+    }
+
+    function renderRating(rating) {
+      ratingEl.innerHTML = '';
+      if (!Array.isArray(rating) || !rating.length) {
+        ratingEl.innerHTML = '<section class="state points-empty"><strong>Рейтинг пока пуст</strong><span>Баллы появятся, когда организаторы начислят первые баллы активности.</span></section>';
+        return;
+      }
+      rating.forEach((row, index) => {
+        const node = el('div', 'points-row' + (row.is_me ? ' is-me' : '') + (index < 3 ? ' top' + (index + 1) : ''));
+        node.appendChild(el('span', 'points-rank', String(index + 1)));
+        node.appendChild(el('span', 'points-name', row.name));
+        node.appendChild(el('strong', 'points-value', String(Number(row.points) || 0)));
+        ratingEl.appendChild(node);
+      });
+    }
+
+    function renderSelected() {
+      resultsEl.classList.add('hidden');
+      resultsEl.innerHTML = '';
+      if (!selectedStudent) {
+        selectedEl.classList.add('hidden');
+        selectedEl.innerHTML = '';
+        return;
+      }
+      selectedEl.classList.remove('hidden');
+      selectedEl.innerHTML = '';
+      const info = el('div', 'points-selected-info');
+      info.appendChild(el('strong', '', selectedStudent.full_name));
+      if (selectedStudent.group_name) info.appendChild(el('span', '', selectedStudent.group_name));
+      selectedEl.appendChild(info);
+      const changeBtn = el('button', 'btn btn-sm btn-secondary', 'Изменить');
+      changeBtn.type = 'button';
+      changeBtn.addEventListener('click', () => {
+        selectedStudent = null;
+        searchInput.value = '';
+        renderSelected();
+        searchInput.focus();
+      });
+      selectedEl.appendChild(changeBtn);
+    }
+
+    function renderSearchResults(students) {
+      resultsEl.innerHTML = '';
+      if (!students.length) {
+        resultsEl.appendChild(el('div', 'points-no-results', 'Студенты не найдены'));
+        resultsEl.classList.remove('hidden');
+        return;
+      }
+      students.forEach(student => {
+        const btn = el('button', 'points-student-btn');
+        btn.type = 'button';
+        btn.appendChild(el('strong', '', student.full_name));
+        if (student.group_name) btn.appendChild(el('span', '', student.group_name));
+        btn.addEventListener('click', () => {
+          selectedStudent = student;
+          searchInput.value = '';
+          renderSelected();
+          resultsEl.classList.add('hidden');
+        });
+        resultsEl.appendChild(btn);
+      });
+      resultsEl.classList.remove('hidden');
+    }
+
+    searchInput.addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      const q = searchInput.value.trim();
+      if (q.length < 2) {
+        resultsEl.classList.add('hidden');
+        resultsEl.innerHTML = '';
+        return;
+      }
+      searchTimer = setTimeout(async () => {
+        const seq = ++searchSeq;
+        try {
+          const data = await apiJson('/api/points/students?q=' + encodeURIComponent(q));
+          if (!alive.value || seq !== searchSeq) return;
+          if (searchInput.value.trim() !== q) return;
+          renderSearchResults(Array.isArray(data.students) ? data.students : []);
+        } catch (err) {
+          if (!alive.value || seq !== searchSeq) return;
+          resultsEl.innerHTML = '';
+          resultsEl.appendChild(el('div', 'points-no-results', 'Не удалось найти студентов'));
+          resultsEl.classList.remove('hidden');
+        }
+      }, 260);
+    });
+
+    function apply(data) {
+      container.querySelector('#pointsMine').textContent = String(Number(data.my_points) || 0);
+      renderRating(data.rating);
+      awardWrap.classList.toggle('hidden', !data.can_award);
+    }
+
+    async function refreshPoints(silent) {
+      try {
+        const data = await apiJson('/api/points');
+        if (!alive.value) return true;
+        apply(data);
+        return true;
+      } catch (err) {
+        if (!silent && alive.value) showToast(err.message || 'Не удалось загрузить баллы', true);
+        return false;
+      }
+    }
+
+    async function load() {
+      container.querySelector('#pointsLoading').classList.remove('hidden');
+      ['pointsGate', 'pointsError', 'pointsContent'].forEach(id => container.querySelector('#' + id).classList.add('hidden'));
+      try {
+        const data = await apiJson('/api/points');
+        if (!alive.value) return;
+        container.querySelector('#pointsLoading').classList.add('hidden');
+        container.querySelector('#pointsContent').classList.remove('hidden');
+        apply(data);
+      } catch (err) {
+        if (!alive.value) return;
+        container.querySelector('#pointsLoading').classList.add('hidden');
+        if (err && err.status === 401) container.querySelector('#pointsGate').classList.remove('hidden');
+        else {
+          setSupportErrorLink(container, 'pointsSupport', 'points', err);
+          container.querySelector('#pointsError').classList.remove('hidden');
+        }
+      }
+      ctx.restoreScroll();
+    }
+
+    container.querySelector('#pointsRetry').addEventListener('click', load);
+
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      const submitBtn = container.querySelector('#pointsSave');
+      if (!selectedStudent) {
+        haptic('error');
+        showToast('Выберите студента', true);
+        searchInput.focus();
+        return;
+      }
+      const rawAmount = amountInput.value.trim();
+      const amount = Number(rawAmount);
+      if (!/^\d+$/.test(rawAmount) || !Number.isInteger(amount) || amount < 1 || amount > 1000) {
+        haptic('error');
+        showToast('Введите от 1 до 1000 баллов', true);
+        amountInput.focus();
+        return;
+      }
+      const student = selectedStudent;
+      setLoading(submitBtn, true);
+      try {
+        const data = await apiJson('/api/points', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tg_id: student.tg_id, points: amount, reason: reasonInput.value.trim() })
+        });
+        if (!alive.value) return;
+        setLoading(submitBtn, false);
+        const added = Number(data.added) || amount;
+        selectedStudent = null;
+        amountInput.value = '';
+        reasonInput.value = '';
+        searchInput.value = '';
+        renderSelected();
+        haptic('success');
+        showToast('Начислено ' + added + ' ' + plural(added, ['балл', 'балла', 'баллов']) + ': ' + student.full_name);
+        await refreshPoints(true);
+      } catch (err) {
+        if (!alive.value) return;
+        setLoading(submitBtn, false);
+        haptic('error');
+        showToast(err.message || 'Не удалось начислить баллы', true);
+      }
+    });
+
+    load();
+    return () => {
+      alive.value = false;
+      clearTimeout(searchTimer);
+    };
+  }
+
   function renderBrigadesView(container, ctx) {
     const alive = { value: true };
     const icon = markup => makeSvg(markup).outerHTML;
@@ -5052,7 +5281,7 @@
 
   function currentRoute() {
     const hash = location.hash || '';
-    const match = hash.match(/^#\/(cabinet|events|achievements|brigades|register|login|qr|scanner|admin|support)(?:\/([^?]*))?(?:\?([^#]*))?$/);
+    const match = hash.match(/^#\/(cabinet|events|achievements|brigades|points|register|login|qr|scanner|admin|support)(?:\/([^?]*))?(?:\?([^#]*))?$/);
     if (!match) return { name: 'events', params: {}, raw: '#/events' };
     const rest = (match[2] || '').replace(/\/$/, '');
     const params = {};
@@ -5094,7 +5323,7 @@
   let backBound = false;
   let lastBackVisible = null;
   function updateBackButton(route) {
-    const visible = (route.name === 'events' && !!route.params.id) || route.name === 'qr' || route.name === 'admin' || route.name === 'support' || route.name === 'brigades';
+    const visible = (route.name === 'events' && !!route.params.id) || route.name === 'qr' || route.name === 'admin' || route.name === 'support' || route.name === 'brigades' || route.name === 'points';
     recordDebug(debugState.backButton, { action: visible ? 'show' : 'hide' });
     if (!tg || !tg.BackButton) return;
     try {
@@ -5133,6 +5362,7 @@
       if (route.name === 'cabinet') currentCleanup = renderCabinetView(viewEl, ctx);
       else if (route.name === 'achievements') currentCleanup = renderAchievementsView(viewEl, ctx);
       else if (route.name === 'brigades') currentCleanup = renderBrigadesView(viewEl, ctx);
+      else if (route.name === 'points') currentCleanup = renderPointsView(viewEl, ctx);
       else if (route.name === 'register') currentCleanup = renderRegisterView(viewEl, ctx);
       else if (route.name === 'login') currentCleanup = renderLoginView(viewEl, ctx);
       else if (route.name === 'events') currentCleanup = renderEventsView(viewEl, route.params, ctx);

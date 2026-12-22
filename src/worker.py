@@ -1110,6 +1110,136 @@ def _brigades_payload(tg_id):
     return {'ok': True, 'count': len(items), 'days': sum(item['days'] for item in items), 'items': items}
 
 
+def _short_student_name(full_name):
+    parts = _clean(full_name).split()
+    if len(parts) >= 2:
+        return parts[0] + ' ' + parts[1]
+    return parts[0] if parts else 'Без имени'
+
+
+def _points_rating(tg_id):
+    db = _db()
+    own_row = run_sync(
+        db.prepare('SELECT COALESCE(SUM(points), 0) AS s FROM activity_points WHERE tg_id = ?').bind(tg_id).first()
+    )
+    my_points = int(getattr(own_row, 's', 0) or 0)
+    res = run_sync(
+        db.prepare(
+            'SELECT p.tg_id, p.full_name, SUM(a.points) AS total '
+            'FROM profiles p JOIN activity_points a ON a.tg_id = p.tg_id '
+            'GROUP BY p.tg_id HAVING SUM(a.points) > 0 '
+            'ORDER BY total DESC, p.full_name ASC LIMIT 100'
+        )
+        .all()
+    )
+    rows = getattr(res, 'results', res) or []
+    rating = []
+    for row in rows:
+        row_tg_id = int(getattr(row, 'tg_id', 0) or 0)
+        rating.append({
+            'name': _short_student_name(getattr(row, 'full_name', '')),
+            'points': int(getattr(row, 'total', 0) or 0),
+            'is_me': row_tg_id == tg_id,
+        })
+    return {'ok': True, 'my_points': my_points, 'rating': rating, 'can_award': _is_organizer(tg_id)}
+
+
+@app.get('/api/points')
+def list_points():
+    tg_id, err = _auth_required()
+    if err is not None:
+        return err
+    return jsonify(_points_rating(tg_id))
+
+
+@app.get('/api/points/students')
+def search_points_students():
+    actor, err = _organizer_required()
+    if err is not None:
+        return err
+    q = _clean(request.args.get('q') or '')[:100]
+    if len(q) < 2:
+        return jsonify({'ok': True, 'students': []})
+    like = '%' + q + '%'
+    res = run_sync(
+        _db()
+        .prepare(
+            'SELECT tg_id, full_name, group_name FROM profiles '
+            'WHERE full_name LIKE ? OR brsm_ticket LIKE ? OR group_name LIKE ? '
+            'ORDER BY full_name ASC LIMIT 15'
+        )
+        .bind(like, like, like)
+        .all()
+    )
+    rows = getattr(res, 'results', res) or []
+    students = [
+        {
+            'tg_id': int(getattr(row, 'tg_id', 0) or 0),
+            'full_name': getattr(row, 'full_name', '') or '',
+            'group_name': getattr(row, 'group_name', '') or '',
+        }
+        for row in rows
+    ]
+    return jsonify({'ok': True, 'students': students})
+
+
+@app.post('/api/points')
+def add_points():
+    actor, err = _organizer_required()
+    if err is not None:
+        return err
+    data, body_error = _read_json_object()
+    if body_error is not None:
+        return body_error
+    raw_tg_id = data.get('tg_id')
+    if isinstance(raw_tg_id, bool) or not isinstance(raw_tg_id, int) or raw_tg_id <= 0:
+        return jsonify({'ok': False, 'error': 'Выберите студента'}), 400
+    raw_points = data.get('points')
+    if isinstance(raw_points, str) and re.fullmatch(r'-?\d{1,5}', raw_points.strip()):
+        points = int(raw_points.strip())
+    elif isinstance(raw_points, int) and not isinstance(raw_points, bool):
+        points = raw_points
+    else:
+        return jsonify({'ok': False, 'error': 'Некорректное количество баллов'}), 400
+    if not 1 <= points <= 1000:
+        return jsonify({'ok': False, 'error': 'Баллы должны быть от 1 до 1000'}), 400
+    raw_reason = data.get('reason', '')
+    if raw_reason is None:
+        raw_reason = ''
+    if not isinstance(raw_reason, str):
+        return jsonify({'ok': False, 'error': 'Некорректные данные'}), 400
+    reason = _clean(raw_reason)
+    if len(reason) > 200:
+        return jsonify({'ok': False, 'error': 'Слишком длинный комментарий'}), 400
+    db = _db()
+    target = run_sync(
+        db.prepare('SELECT tg_id, full_name FROM profiles WHERE tg_id = ?').bind(raw_tg_id).first()
+    )
+    if target is None:
+        return jsonify({'ok': False, 'error': 'Студент не найден'}), 404
+    now_iso = _iso_utc(_now_utc())
+    run_sync(
+        db.prepare(
+            'INSERT INTO activity_points (tg_id, points, reason, awarded_by, created_at) VALUES (?, ?, ?, ?, ?)'
+        )
+        .bind(raw_tg_id, points, reason, actor, now_iso)
+        .run()
+    )
+    total_row = run_sync(
+        db.prepare('SELECT COALESCE(SUM(points), 0) AS s FROM activity_points WHERE tg_id = ?').bind(raw_tg_id).first()
+    )
+    _audit(actor, 'points.add', 'user', f'{raw_tg_id}:{points}')
+    return jsonify({
+        'ok': True,
+        'added': points,
+        'total': int(getattr(total_row, 's', 0) or 0),
+        'student': {
+            'tg_id': raw_tg_id,
+            'full_name': getattr(target, 'full_name', '') or '',
+        },
+    })
+
+
 def _parse_brigade_date(value):
     if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', value or ''):
         return None
