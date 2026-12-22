@@ -684,7 +684,9 @@ class EventsApiTest(unittest.TestCase):
 
             calls.clear()
             muted_event = self._create(title='Без уведомлений').get_json()['event']['id']
-            self.db.conn.execute('UPDATE profiles SET can_notify = 0 WHERE tg_id = ?', (2005,))
+            self.db.conn.execute(
+                'UPDATE profiles SET can_notify = 0, notify_blocked = 1 WHERE tg_id = ?', (2005,)
+            )
             self.db.conn.commit()
             self.assertEqual(
                 self.client.post(

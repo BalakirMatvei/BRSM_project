@@ -837,7 +837,7 @@ def _notify_event_team(tg_id, event, captain_name, removed=False):
         )
         if profile is None:
             return
-        if not bool(getattr(profile, 'can_notify', 0)) or bool(getattr(profile, 'notify_blocked', 0)):
+        if bool(getattr(profile, 'notify_blocked', 0)):
             return
         if removed:
             text, markup = bot_messages.team_removed_message(event, captain_name)

@@ -101,7 +101,7 @@ await test('Регистрация → кабинет, requestWriteAccess и can
     assert.equal(me.can_notify, true);
     assert.equal(me.profile_exists, true);
     assert.deepEqual(pageErrors, []);
-    assert.ok(requests.some(url => url.endsWith('/app.js')));
+    assert.ok(requests.some(url => new URL(url).pathname.endsWith('/app.js')));
   } finally {
     await context.close();
   }
