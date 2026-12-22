@@ -55,6 +55,7 @@ ACHIEVEMENT_RULES = {
     'flag': ('attended', 50),
     'disco': ('party', 1),
     'disco_legend': ('party', 3),
+    'sport': ('sport', 1),
 }
 MAX_LOGIN_ATTEMPTS = 5
 LOGIN_LOCK_SECONDS = 15 * 60
@@ -83,6 +84,7 @@ ACHIEVEMENT_TITLES = {
     'flag': 'Знаменосец',
     'disco': 'Звезда дискотеки',
     'disco_legend': 'Диско-легенда',
+    'sport': 'Спортивный дух',
 }
 SECURITY_CSP = (
     "default-src 'self'; "
@@ -1514,6 +1516,15 @@ def _compute_stats(tg_id):
         .first()
     )
     party = int(getattr(party_row, 'c', 0) or 0)
+    sport_row = run_sync(
+        db.prepare(
+            "SELECT COUNT(*) AS c FROM attendance a JOIN events e ON e.id = a.event_id "
+            "WHERE a.tg_id = ? AND e.direction = 'sport'"
+        )
+        .bind(tg_id)
+        .first()
+    )
+    sport = int(getattr(sport_row, 'c', 0) or 0)
     now_iso = _iso_utc(_now_utc())
     res = run_sync(
         db.prepare(
@@ -1532,7 +1543,7 @@ def _compute_stats(tg_id):
             streak += 1
         else:
             break
-    return {'attended': attended, 'streak': streak, 'volunteer': volunteer, 'invited': 0, 'party': party}
+    return {'attended': attended, 'streak': streak, 'volunteer': volunteer, 'invited': 0, 'party': party, 'sport': sport}
 
 
 def _sync_achievements(tg_id, notify=False):

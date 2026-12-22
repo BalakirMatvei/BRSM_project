@@ -215,6 +215,20 @@ class RolesQrTest(unittest.TestCase):
         featured = self.client.post('/api/achievements/featured', json={'achievement_id': 'disco_legend'}, headers=self.h_student)
         self.assertEqual(featured.status_code, 200)
 
+    def test_sport_achievement(self):
+        eid = self.add_event('Спортивное событие', -300, -240, 900008)
+        self.db.conn.execute("UPDATE events SET direction = 'sport' WHERE id = ?", (eid,))
+        self.db.conn.execute(
+            "INSERT INTO attendance (event_id, tg_id, checked_at, checked_by, method) VALUES (?, ?, ?, 900008, 'manual')",
+            (eid, base.USER_A, base.iso(self.now)),
+        )
+        self.db.conn.commit()
+        stats = self.client.get('/api/me/stats', headers=self.h_student).get_json()
+        self.assertEqual(stats['sport'], 1)
+        self.assertIn('sport', stats['earned'])
+        featured = self.client.post('/api/achievements/featured', json={'achievement_id': 'sport'}, headers=self.h_student)
+        self.assertEqual(featured.status_code, 200)
+
     def test_admin_panel_users_stats_audit_export(self):
         users = self.client.get('/api/admin/users?q=Иван', headers=self.h_admin)
         self.assertEqual(users.status_code, 200)
