@@ -230,3 +230,25 @@ def achievement_message(code, title):
     if condition:
         text += '\n' + condition
     return truncate_message(text), keyboard([[web_app_button('Мои достижения', 'achievements')]])
+
+
+def _event_action_keyboard(event):
+    event_id = event.get('id')
+    rows = []
+    if isinstance(event_id, int) and not isinstance(event_id, bool) and event_id > 0:
+        rows.append([web_app_button('Открыть мероприятие', 'event', event_id)])
+    return keyboard(rows)
+
+
+def team_signup_message(event, captain_name=None):
+    text = '🎟 Вас записали на мероприятие\n\n' + event_block(event)
+    if captain_name:
+        text += f'\n👤 Записал(а): <b>{escape(captain_name)}</b>'
+    return truncate_message(text), _event_action_keyboard(event)
+
+
+def team_removed_message(event, captain_name=None):
+    text = '🚫 Вы больше не записаны на мероприятие\n\n' + event_block(event)
+    if captain_name:
+        text += f'\n👤 Убрал(а): <b>{escape(captain_name)}</b>'
+    return truncate_message(text), _event_action_keyboard(event)

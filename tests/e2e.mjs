@@ -550,6 +550,22 @@ await test('Командная запись: капитан указывает �
       return response.json();
     }, initB);
     assert.ok(mine.events.some(item => item.id === 12 && item.i_am_going), 'участник не видит мероприятие в «Мои»');
+    await page.locator('#detailTeamSignup').click();
+    await page.waitForSelector('#teamMembers:not(.hidden) .team-member');
+    const memberText = await page.locator('.team-member').textContent();
+    assert.ok(memberText.includes('Смирнова'), memberText);
+    assert.ok(memberText.includes('735006'), memberText);
+    await page.locator('.team-member-remove').click();
+    await page.waitForSelector('.sheet.show .btn-danger');
+    await page.locator('.sheet.show .btn-danger').click();
+    await page.waitForFunction(() => document.querySelector('#toast').textContent === 'Участник убран', { timeout: 8000 });
+    await page.waitForFunction(() => document.querySelector('#teamMembers').classList.contains('hidden'));
+    await page.waitForFunction(() => document.querySelector('.event-detail .sheet-meta').textContent.includes('Идут: 1 из 120'));
+    const mineAfter = await page.evaluate(async data => {
+      const response = await fetch('/api/events?scope=mine', { headers: { Authorization: 'tma ' + data } });
+      return response.json();
+    }, initB);
+    assert.ok(!mineAfter.events.some(item => item.id === 12), 'участник остался в «Мои» после удаления из команды');
   } finally {
     await context.close();
   }

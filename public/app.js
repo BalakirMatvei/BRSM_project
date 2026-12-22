@@ -3373,6 +3373,13 @@
       return { tickets: tickets, error: '' };
     }
 
+    function teamMemberDetails(member) {
+      const parts = [];
+      if (member.group_name) parts.push(member.group_name);
+      if (member.brsm_ticket) parts.push('Билет ' + member.brsm_ticket);
+      return parts.join(' · ');
+    }
+
     function openTeamSignupSheet() {
       if (!ev || pending.value) return;
       const sheet = el('div', 'sheet org-form team-signup-sheet');
@@ -3382,6 +3389,13 @@
       sheet.appendChild(el('div', 'grab'));
       sheet.appendChild(sheetHeader('Командная запись', 'teamShipTitle'));
       sheet.appendChild(el('p', 'sheet-sub', 'Вы и участники с указанными номерами билетов будете записаны на мероприятие «' + ev.title + '».'));
+      const roster = el('section', 'team-members hidden');
+      roster.id = 'teamMembers';
+      roster.appendChild(el('h3', 'team-members-title', 'Вы записали на мероприятие'));
+      const rosterList = el('div', 'team-members-list');
+      rosterList.id = 'teamMembersList';
+      roster.appendChild(rosterList);
+      sheet.appendChild(roster);
       const form = el('form');
       form.noValidate = true;
       form.innerHTML = '<label class="field" for="teamTickets"><span>Номера билетов участников</span><textarea id="teamTickets" name="tickets" rows="3" inputmode="numeric" autocomplete="off" placeholder="Например: 734991, 735002"></textarea></label>' +
@@ -3393,6 +3407,86 @@
       const textarea = form.querySelector('#teamTickets');
       const errorEl = form.querySelector('#teamError');
       const submitBtn = form.querySelector('#teamSubmit');
+      let members = [];
+      let membersBusy = false;
+
+      function renderMembers() {
+        rosterList.textContent = '';
+        if (!members.length) {
+          roster.classList.add('hidden');
+          return;
+        }
+        roster.classList.remove('hidden');
+        members.forEach(member => {
+          const row = el('div', 'team-member');
+          row.dataset.ticket = member.brsm_ticket || '';
+          const info = el('div', 'team-member-info');
+          info.appendChild(el('strong', '', member.full_name || 'Профиль не заполнен'));
+          const details = teamMemberDetails(member);
+          if (details) info.appendChild(el('span', '', details));
+          row.appendChild(info);
+          const removeBtn = el('button', 'btn btn-sm btn-secondary team-member-remove', 'Убрать');
+          removeBtn.type = 'button';
+          removeBtn.dataset.ticket = member.brsm_ticket || '';
+          removeBtn.addEventListener('click', () => confirmRemoveMember(member, removeBtn));
+          row.appendChild(removeBtn);
+          rosterList.appendChild(row);
+        });
+      }
+
+      async function loadMembers() {
+        try {
+          const data = await apiJson('/api/events/' + eventId + '/team-signup');
+          if (!alive.value || !sheet.isConnected) return;
+          members = Array.isArray(data.participants) ? data.participants : [];
+          renderMembers();
+        } catch (err) {}
+      }
+
+      function confirmRemoveMember(member, btn) {
+        if (membersBusy) return;
+        openConfirm({
+          title: 'Убрать участника?',
+          text: (member.full_name || 'Участник') + ' больше не будет записан на мероприятие «' + ev.title + '».',
+          okLabel: 'Убрать',
+          cancelLabel: 'Оставить'
+        }).then(ok => {
+          if (ok) removeMember(member, btn);
+        });
+      }
+
+      async function removeMember(member, btn) {
+        if (membersBusy || !ev || !member.brsm_ticket) return;
+        const ticket = member.brsm_ticket;
+        membersBusy = true;
+        setLoading(btn, true);
+        try {
+          const data = await apiJson('/api/events/' + eventId + '/team-signup/' + encodeURIComponent(ticket), {
+            method: 'DELETE'
+          });
+          if (!alive.value) return;
+          if (data.event) {
+            ev = data.event;
+            cacheSet('/api/events/item/' + eventId, ev);
+            invalidateCache('/api/events?');
+            renderDetail();
+          }
+          members = Array.isArray(data.participants)
+            ? data.participants
+            : members.filter(item => item.brsm_ticket !== ticket);
+          renderMembers();
+          haptic('success');
+          showToast('Участник убран');
+        } catch (err) {
+          if (!alive.value) return;
+          setLoading(btn, false);
+          haptic('error');
+          showToast(err.message || 'Не удалось убрать участника', true);
+        } finally {
+          membersBusy = false;
+        }
+      }
+
       form.addEventListener('submit', async e => {
         e.preventDefault();
         if (submitBtn.classList.contains('is-loading') || submitBtn.classList.contains('is-success')) return;
@@ -3429,6 +3523,7 @@
         }
       });
       openSheet(sheet);
+      loadMembers();
       setTimeout(() => {
         try { textarea.focus(); } catch (err) {}
       }, 50);

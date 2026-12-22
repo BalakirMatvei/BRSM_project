@@ -175,6 +175,9 @@ class EventsApiTest(unittest.TestCase):
             ('get', '/api/events/1'),
             ('post', '/api/events/1/signup'),
             ('delete', '/api/events/1/signup'),
+            ('get', '/api/events/1/team-signup'),
+            ('post', '/api/events/1/team-signup'),
+            ('delete', '/api/events/1/team-signup/123456'),
             ('post', '/api/admin/events'),
             ('patch', '/api/admin/events/1'),
             ('post', '/api/admin/events/1/cancel'),
@@ -592,6 +595,116 @@ class EventsApiTest(unittest.TestCase):
             headers=self.headers_a,
         )
         self.assertEqual(past.status_code, 409)
+
+    def test_team_signup_notifications_and_removal(self):
+        calls = []
+        original_send = worker._send_telegram_message
+
+        def fake_send(token, chat_id, text, base_url=None, parse_mode=None, reply_markup=None):
+            calls.append({'chat_id': chat_id, 'text': text, 'markup': reply_markup})
+            return 200, {'ok': True}
+
+        worker._send_telegram_message = fake_send
+        try:
+            event_id = self._create(capacity=5).get_json()['event']['id']
+            self._insert_profile(USER_A, 'Иванов Иван Иванович', 'ИИ-21', 2, '375291112201')
+            self._insert_profile(USER_B, 'Петров Пётр Петрович', 'ФК-21', 1, '375331112233')
+            self._insert_profile(2004, 'Сидоров Сидор Сидорович', 'ЭУ-21', 2, '375291112244')
+            self._insert_profile(2005, 'Молчанов Олег Олегович', 'ФТ-21', 3, '375291112255')
+            self.db.conn.execute(
+                'UPDATE profiles SET can_notify = 1 WHERE tg_id IN (?, ?, ?)',
+                (USER_B, 2004, 2005),
+            )
+            self.db.conn.commit()
+
+            response = self.client.post(
+                f'/api/events/{event_id}/team-signup',
+                json={'tickets': ['102003', '102004']},
+                headers=self.headers_a,
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.get_json()['added'], 3)
+            self.assertEqual(len(calls), 2)
+            self.assertEqual({item['chat_id'] for item in calls}, {USER_B, 2004})
+            for item in calls:
+                self.assertIn('Вас записали на мероприятие', item['text'])
+                self.assertIn('Новогодний бал', item['text'])
+                self.assertIn('Иванов Иван Иванович', item['text'])
+                button = item['markup']['inline_keyboard'][0][0]
+                self.assertEqual(button['text'], 'Открыть мероприятие')
+                self.assertIn('go=event&id=' + str(event_id), button['web_app']['url'])
+
+            roster = self.client.get(f'/api/events/{event_id}/team-signup', headers=self.headers_a).get_json()
+            self.assertEqual({item['brsm_ticket'] for item in roster['participants']}, {'102003', '102004'})
+            roster_b = self.client.get(f'/api/events/{event_id}/team-signup', headers=self.headers_b).get_json()
+            self.assertEqual(roster_b['participants'], [])
+
+            not_owner = self.client.delete(f'/api/events/{event_id}/team-signup/102004', headers=self.headers_b)
+            self.assertEqual(not_owner.status_code, 404)
+            remove_self = self.client.delete(
+                f'/api/events/{event_id}/team-signup/102002', headers=self.headers_a
+            )
+            self.assertEqual(remove_self.status_code, 400)
+
+            calls.clear()
+            removed = self.client.delete(f'/api/events/{event_id}/team-signup/102003', headers=self.headers_a)
+            self.assertEqual(removed.status_code, 200)
+            data = removed.get_json()
+            self.assertTrue(data['removed'])
+            self.assertEqual(data['event']['going_count'], 2)
+            self.assertEqual([item['brsm_ticket'] for item in data['participants']], ['102004'])
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(calls[0]['chat_id'], USER_B)
+            self.assertIn('больше не записаны', calls[0]['text'])
+            self.assertIn('Иванов Иван Иванович', calls[0]['text'])
+            mine_b = self.client.get('/api/events?scope=mine', headers=self.headers_b).get_json()['events']
+            self.assertFalse(any(item['id'] == event_id for item in mine_b))
+            repeat = self.client.delete(f'/api/events/{event_id}/team-signup/102003', headers=self.headers_a)
+            self.assertEqual(repeat.status_code, 404)
+
+            self_signed_event = self._create(title='Самостоятельная запись').get_json()['event']['id']
+            self.assertEqual(
+                self.client.post(f'/api/events/{self_signed_event}/signup', headers=self.headers_b).status_code,
+                200,
+            )
+            self.assertEqual(
+                self.client.post(
+                    f'/api/events/{self_signed_event}/team-signup',
+                    json={'tickets': ['102003']},
+                    headers=self.headers_a,
+                ).status_code,
+                200,
+            )
+            self.assertEqual(
+                self.client.delete(
+                    f'/api/events/{self_signed_event}/team-signup/102003', headers=self.headers_a
+                ).status_code,
+                404,
+            )
+
+            calls.clear()
+            muted_event = self._create(title='Без уведомлений').get_json()['event']['id']
+            self.db.conn.execute('UPDATE profiles SET can_notify = 0 WHERE tg_id = ?', (2005,))
+            self.db.conn.commit()
+            self.assertEqual(
+                self.client.post(
+                    f'/api/events/{muted_event}/team-signup',
+                    json={'tickets': ['102005']},
+                    headers=self.headers_a,
+                ).status_code,
+                200,
+            )
+            self.assertEqual(calls, [])
+            self.assertEqual(
+                self.client.delete(f'/api/events/{muted_event}/team-signup/12345', headers=self.headers_a).status_code,
+                400,
+            )
+            self.assertEqual(
+                self.client.delete(f'/api/events/{muted_event}/team-signup/999999', headers=self.headers_a).status_code,
+                404,
+            )
+        finally:
+            worker._send_telegram_message = original_send
 
     def test_profile_can_notify_persists(self):
         payload = {

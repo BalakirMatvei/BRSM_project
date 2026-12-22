@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS event_signups (
     event_id INTEGER NOT NULL,
     tg_id INTEGER NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    added_by INTEGER,
     PRIMARY KEY (event_id, tg_id)
 );
 
@@ -82,6 +83,7 @@ CREATE TABLE IF NOT EXISTS event_reminders (
 
 CREATE INDEX IF NOT EXISTS idx_events_starts_at ON events (starts_at);
 CREATE INDEX IF NOT EXISTS idx_event_signups_tg_id ON event_signups (tg_id);
+CREATE INDEX IF NOT EXISTS idx_event_signups_added_by ON event_signups (added_by, event_id);
 CREATE TABLE IF NOT EXISTS admin_audit (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     actor_tg_id INTEGER NOT NULL,

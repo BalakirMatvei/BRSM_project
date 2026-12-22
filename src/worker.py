@@ -818,6 +818,64 @@ def _fetch_event(event_id, tg_id):
     }
 
 
+def _profile_display_name(tg_id):
+    row = run_sync(_db().prepare('SELECT full_name FROM profiles WHERE tg_id = ?').bind(tg_id).first())
+    if row is None:
+        return ''
+    return _clean(getattr(row, 'full_name', ''))
+
+
+def _notify_event_team(tg_id, event, captain_name, removed=False):
+    if tg_id is None or event is None:
+        return
+    try:
+        profile = run_sync(
+            _db()
+            .prepare('SELECT can_notify, notify_blocked FROM profiles WHERE tg_id = ?')
+            .bind(tg_id)
+            .first()
+        )
+        if profile is None:
+            return
+        if not bool(getattr(profile, 'can_notify', 0)) or bool(getattr(profile, 'notify_blocked', 0)):
+            return
+        if removed:
+            text, markup = bot_messages.team_removed_message(event, captain_name)
+        else:
+            text, markup = bot_messages.team_signup_message(event, captain_name)
+        _bot_send_text(tg_id, text, markup)
+    except Exception as exc:
+        _log.warning('Team signup notification failed: %s', type(exc).__name__)
+
+
+def _team_participants(event_id, captain_id):
+    res = run_sync(
+        _db()
+        .prepare(
+            """
+            SELECT p.brsm_ticket, p.full_name, p.group_name, p.course
+            FROM event_signups s
+            JOIN profiles p ON p.tg_id = s.tg_id
+            WHERE s.event_id = ? AND s.added_by = ? AND s.tg_id != ?
+            ORDER BY s.created_at ASC
+            """
+        )
+        .bind(event_id, captain_id, captain_id)
+        .all()
+    )
+    rows = getattr(res, 'results', res) or []
+    participants = []
+    for row in rows:
+        course = getattr(row, 'course', None)
+        participants.append({
+            'brsm_ticket': str(getattr(row, 'brsm_ticket', '') or ''),
+            'full_name': getattr(row, 'full_name', '') or '',
+            'group_name': getattr(row, 'group_name', '') or '',
+            'course': int(course) if course is not None else None,
+        })
+    return participants
+
+
 def _auth_required():
     tg_id, auth_error = _current_auth()
     if tg_id is None:
@@ -1552,20 +1610,82 @@ def team_signup_event(event_id):
     if capacity is not None and int(event.get('going_count', 0) or 0) + len(new_ids) > int(capacity):
         return jsonify({'ok': False, 'error': 'Недостаточно свободных мест для команды'}), 409
     for participant in new_ids:
+        added_by = None if participant == tg_id else tg_id
         run_sync(
-            db.prepare('INSERT OR IGNORE INTO event_signups (event_id, tg_id, created_at) VALUES (?, ?, ?)')
-            .bind(event_id, participant, now_iso)
+            db.prepare(
+                'INSERT OR IGNORE INTO event_signups (event_id, tg_id, created_at, added_by) VALUES (?, ?, ?, ?)'
+            )
+            .bind(event_id, participant, now_iso, added_by)
             .run()
         )
     updated = _fetch_event(event_id, tg_id)
     if updated is None:
         return jsonify({'ok': False, 'error': 'Мероприятие не найдено'}), 404
+    notified_ids = [participant for participant in new_ids if participant != tg_id]
+    if notified_ids:
+        captain_name = _profile_display_name(tg_id)
+        for participant in notified_ids:
+            _notify_event_team(participant, updated, captain_name)
     return jsonify({
         'ok': True,
         'event': updated,
         'added': len(new_ids),
         'already': len(participant_ids) - len(new_ids),
         'participants': len(participant_ids),
+    })
+
+
+@app.get('/api/events/<int:event_id>/team-signup')
+def team_signup_list(event_id):
+    tg_id, err = _auth_required()
+    if err is not None:
+        return err
+    event = _fetch_event(event_id, tg_id)
+    if event is None:
+        return jsonify({'ok': False, 'error': 'Мероприятие не найдено'}), 404
+    return jsonify({'ok': True, 'event_id': event_id, 'participants': _team_participants(event_id, tg_id)})
+
+
+@app.delete('/api/events/<int:event_id>/team-signup/<ticket>')
+def team_signup_remove(event_id, ticket):
+    tg_id, err = _auth_required()
+    if err is not None:
+        return err
+    if not _validate_ticket(ticket):
+        return jsonify({'ok': False, 'error': 'Номер билета должен состоять из 6 цифр'}), 400
+    db = _db()
+    event = _fetch_event(event_id, tg_id)
+    if event is None:
+        return jsonify({'ok': False, 'error': 'Мероприятие не найдено'}), 404
+    owner = run_sync(db.prepare('SELECT tg_id FROM profiles WHERE brsm_ticket = ?').bind(ticket).first())
+    if owner is None:
+        return jsonify({'ok': False, 'error': 'Участник не найден'}), 404
+    target_id = int(getattr(owner, 'tg_id', 0) or 0)
+    if target_id == int(tg_id):
+        return jsonify({'ok': False, 'error': 'Нельзя убрать себя из команды'}), 400
+    existing = run_sync(
+        db.prepare(
+            'SELECT 1 AS ok FROM event_signups WHERE event_id = ? AND tg_id = ? AND added_by = ?'
+        )
+        .bind(event_id, target_id, tg_id)
+        .first()
+    )
+    if existing is None:
+        return jsonify({'ok': False, 'error': 'Участник не найден среди добавленных вами'}), 404
+    run_sync(
+        db.prepare('DELETE FROM event_signups WHERE event_id = ? AND tg_id = ? AND added_by = ?')
+        .bind(event_id, target_id, tg_id)
+        .run()
+    )
+    updated = _fetch_event(event_id, tg_id)
+    if updated is None:
+        return jsonify({'ok': False, 'error': 'Мероприятие не найдено'}), 404
+    _notify_event_team(target_id, updated, _profile_display_name(tg_id), removed=True)
+    return jsonify({
+        'ok': True,
+        'event': updated,
+        'removed': True,
+        'participants': _team_participants(event_id, tg_id),
     })
 
 
