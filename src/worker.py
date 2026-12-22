@@ -56,6 +56,8 @@ ACHIEVEMENT_RULES = {
     'disco': ('party', 1),
     'disco_legend': ('party', 3),
     'sport': ('sport', 1),
+    'lucky': ('birthday', 1),
+    'everywhere': ('directions', 3),
 }
 MAX_LOGIN_ATTEMPTS = 5
 LOGIN_LOCK_SECONDS = 15 * 60
@@ -85,6 +87,8 @@ ACHIEVEMENT_TITLES = {
     'disco': 'Звезда дискотеки',
     'disco_legend': 'Диско-легенда',
     'sport': 'Спортивный дух',
+    'lucky': 'Счастливый билет',
+    'everywhere': 'Везде успел',
 }
 SECURITY_CSP = (
     "default-src 'self'; "
@@ -1525,6 +1529,41 @@ def _compute_stats(tg_id):
         .first()
     )
     sport = int(getattr(sport_row, 'c', 0) or 0)
+    minsk = timezone(timedelta(hours=3))
+    attendance_res = run_sync(
+        db.prepare(
+            'SELECT e.direction, e.starts_at, e.ends_at, a.checked_at '
+            'FROM attendance a JOIN events e ON e.id = a.event_id WHERE a.tg_id = ?'
+        )
+        .bind(tg_id)
+        .all()
+    )
+    attendance_rows = getattr(attendance_res, 'results', attendance_res) or []
+    profile_row = run_sync(
+        db.prepare('SELECT birth_date FROM profiles WHERE tg_id = ?').bind(tg_id).first()
+    )
+    birth_date = str(getattr(profile_row, 'birth_date', '') or '') if profile_row is not None else ''
+    birth_md = birth_date[5:10] if re.fullmatch(r'\d{4}-\d{2}-\d{2}', birth_date) else ''
+    birthday = 0
+    month_directions = {}
+    for row in attendance_rows:
+        if birth_md:
+            for raw_date in (
+                getattr(row, 'starts_at', None),
+                getattr(row, 'ends_at', None),
+                getattr(row, 'checked_at', None),
+            ):
+                parsed = _parse_utc(raw_date)
+                if parsed is not None and parsed.astimezone(minsk).strftime('%m-%d') == birth_md:
+                    birthday = 1
+                    break
+        direction = str(getattr(row, 'direction', '') or '')
+        if direction in EVENT_DIRECTIONS:
+            starts = _parse_utc(getattr(row, 'starts_at', ''))
+            if starts is not None:
+                month_key = starts.astimezone(minsk).strftime('%Y-%m')
+                month_directions.setdefault(month_key, set()).add(direction)
+    directions = max((len(keys) for keys in month_directions.values()), default=0)
     now_iso = _iso_utc(_now_utc())
     res = run_sync(
         db.prepare(
@@ -1543,7 +1582,16 @@ def _compute_stats(tg_id):
             streak += 1
         else:
             break
-    return {'attended': attended, 'streak': streak, 'volunteer': volunteer, 'invited': 0, 'party': party, 'sport': sport}
+    return {
+        'attended': attended,
+        'streak': streak,
+        'volunteer': volunteer,
+        'invited': 0,
+        'party': party,
+        'sport': sport,
+        'birthday': birthday,
+        'directions': directions,
+    }
 
 
 def _sync_achievements(tg_id, notify=False):

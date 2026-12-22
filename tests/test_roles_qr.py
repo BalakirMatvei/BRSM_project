@@ -229,6 +229,42 @@ class RolesQrTest(unittest.TestCase):
         featured = self.client.post('/api/achievements/featured', json={'achievement_id': 'sport'}, headers=self.h_student)
         self.assertEqual(featured.status_code, 200)
 
+    def test_lucky_birthday_achievement(self):
+        eid = self.add_event('Праздничный концерт', -300, -240, 900008)
+        self.db.conn.execute(
+            "INSERT INTO attendance (event_id, tg_id, checked_at, checked_by, method) VALUES (?, ?, ?, 900008, 'manual')",
+            (eid, base.USER_A, base.iso(self.now)),
+        )
+        other_md = '01-01' if (self.now + timedelta(hours=3)).strftime('%m-%d') != '01-01' else '01-02'
+        self.db.conn.execute("UPDATE profiles SET birth_date = ? WHERE tg_id = ?", ('1999-' + other_md, base.USER_A))
+        self.db.conn.commit()
+        stats = self.client.get('/api/me/stats', headers=self.h_student).get_json()
+        self.assertEqual(stats['birthday'], 0)
+        self.assertNotIn('lucky', stats['earned'])
+        minsk_md = (self.now + timedelta(hours=3)).strftime('%m-%d')
+        self.db.conn.execute("UPDATE profiles SET birth_date = ? WHERE tg_id = ?", ('1999-' + minsk_md, base.USER_A))
+        self.db.conn.commit()
+        stats = self.client.get('/api/me/stats', headers=self.h_student).get_json()
+        self.assertEqual(stats['birthday'], 1)
+        self.assertIn('lucky', stats['earned'])
+
+    def test_everywhere_directions_achievement(self):
+        directions = ('party', 'sport', 'dialogue')
+        for i, direction in enumerate(directions):
+            eid = self.add_event('Событие ' + direction, -(i + 2) * 120, -(i + 1) * 120, 900008)
+            self.db.conn.execute(
+                "UPDATE events SET direction = ?, starts_at = ?, ends_at = ? WHERE id = ?",
+                (direction, f'2026-01-{10 + i:02d}T10:00:00Z', f'2026-01-{10 + i:02d}T12:00:00Z', eid),
+            )
+            self.db.conn.execute(
+                "INSERT INTO attendance (event_id, tg_id, checked_at, checked_by, method) VALUES (?, ?, ?, 900008, 'manual')",
+                (eid, base.USER_A, base.iso(self.now)),
+            )
+        self.db.conn.commit()
+        stats = self.client.get('/api/me/stats', headers=self.h_student).get_json()
+        self.assertEqual(stats['directions'], 3)
+        self.assertIn('everywhere', stats['earned'])
+
     def test_admin_panel_users_stats_audit_export(self):
         users = self.client.get('/api/admin/users?q=Иван', headers=self.h_admin)
         self.assertEqual(users.status_code, 200)

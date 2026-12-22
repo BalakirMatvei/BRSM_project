@@ -745,7 +745,9 @@
     { id: 'flag', title: 'Знаменосец', desc: 'Посетите 50 мероприятий. Так держать!', stat: 'attended', need: 50, tier: 'ruby', icon: 'flag' },
     { id: 'disco', title: 'Звезда дискотеки', desc: 'Посетите вечеринку БРСМ.', stat: 'party', need: 1, tier: 'gold', icon: 'disco' },
     { id: 'disco_legend', title: 'Диско-легенда', desc: 'Посетите 3 вечеринки БРСМ.', stat: 'party', need: 3, tier: 'ruby', icon: 'discoball' },
-    { id: 'sport', title: 'Спортивный дух', desc: 'Посетите спортивное мероприятие БРСМ.', stat: 'sport', need: 1, tier: 'silver', icon: 'dumbbell' }
+    { id: 'sport', title: 'Спортивный дух', desc: 'Посетите спортивное мероприятие БРСМ.', stat: 'sport', need: 1, tier: 'silver', icon: 'dumbbell' },
+    { id: 'lucky', title: 'Счастливый билет', desc: 'Посетите мероприятие в свой день рождения.', stat: 'birthday', need: 1, tier: 'gold', icon: 'ticket' },
+    { id: 'everywhere', title: 'Везде успел', desc: 'Посетите мероприятия трёх разных направлений за один месяц.', stat: 'directions', need: 3, tier: 'ruby', icon: 'compass' }
   ];
 
   const TIERS = {
@@ -833,6 +835,17 @@
         '<rect x="10" y="-10" width="5" height="20" rx="2"/>' +
         '</g>' +
         '<path d="M-22 19 l1.4 3.4 3.4 1.4 -3.4 1.4 -1.4 3.4 -1.4 -3.4 -3.4 -1.4 3.4 -1.4z" opacity=".85"/>');
+    }
+    if (a.icon === 'ticket') {
+      return g('<path d="M-25 -14 H25 V-5 a5 5 0 0 0 0 10 V14 H-25 V5 a5 5 0 0 0 0 -10 Z"/>' +
+        '<path d="M-8 -14 V14" stroke="#fff" stroke-width="2" stroke-dasharray="3 3" opacity=".55"/>' +
+        '<polygon points="' + starPoints(9, 0, 10, 4.2) + '" fill="#fff" opacity=".55"/>');
+    }
+    if (a.icon === 'compass') {
+      return g('<circle cx="0" cy="0" r="20" fill="none" stroke="' + ink + '" stroke-width="3.4"/>' +
+        '<path d="M12 -13 L3 3 L-12 13 L-3 -3 Z"/>' +
+        '<path d="M12 -13 L3 3 L0 0 Z" fill="#fff" opacity=".5"/>' +
+        '<circle cx="0" cy="0" r="2.6" fill="' + ink + '"/>');
     }
     if (a.icon === 'discoball') {
       return g('<rect x="-1.3" y="-30" width="2.6" height="13" rx="1.3"/>' +
@@ -1278,7 +1291,7 @@
       states.forEach(s => container.querySelector('#' + s).classList.toggle('hidden', s !== id));
     }
 
-    let achStats = { attended: 0, streak: 0, volunteer: 0, invited: 0, party: 0, sport: 0 };
+    let achStats = { attended: 0, streak: 0, volunteer: 0, invited: 0, party: 0, sport: 0, birthday: 0, directions: 0 };
     let achFeatured = null;
     let achEarned = [];
     let ticketMedalEl = null;
@@ -1426,7 +1439,9 @@
           volunteer: Number(data.volunteer) || 0,
           invited: Number(data.invited) || 0,
           party: Number(data.party) || 0,
-          sport: Number(data.sport) || 0
+          sport: Number(data.sport) || 0,
+          birthday: Number(data.birthday) || 0,
+          directions: Number(data.directions) || 0
         };
         achFeatured = typeof data.featured === 'string' ? data.featured : null;
         const earned = Array.isArray(data.earned) ? data.earned : ACHIEVEMENTS.filter(a => achievementProgress(achStats, a).done).map(a => a.id);
@@ -1538,7 +1553,7 @@
     const overallText = container.querySelector('#overallText');
     const overallBar = container.querySelector('#overallBar');
 
-    let stats = { attended: 0, streak: 0, volunteer: 0, invited: 0, party: 0, sport: 0 };
+    let stats = { attended: 0, streak: 0, volunteer: 0, invited: 0, party: 0, sport: 0, birthday: 0, directions: 0 };
     let earnedSet = new Set();
     let featuredId = null;
     let detailSheet = null;
@@ -1593,7 +1608,9 @@
         const left = upcoming.a.need - upcoming.p.have;
         const unit = upcoming.a.stat === 'invited' ? ['друг', 'друга', 'друзей'] :
           (upcoming.a.stat === 'party' ? ['вечеринка', 'вечеринки', 'вечеринок'] :
-            (upcoming.a.stat === 'sport' ? ['спортивное мероприятие', 'спортивных мероприятия', 'спортивных мероприятий'] : ['мероприятие', 'мероприятия', 'мероприятий']));
+            (upcoming.a.stat === 'sport' ? ['спортивное мероприятие', 'спортивных мероприятия', 'спортивных мероприятий'] :
+              (upcoming.a.stat === 'birthday' ? ['день рождения', 'дня рождения', 'дней рождения'] :
+                (upcoming.a.stat === 'directions' ? ['направление', 'направления', 'направлений'] : ['мероприятие', 'мероприятия', 'мероприятий']))));
         const word = (n, f) => {
           const m = n % 10;
           const h = n % 100;
@@ -1850,7 +1867,9 @@
         volunteer: Number(data.volunteer) || 0,
         invited: Number(data.invited) || 0,
         party: Number(data.party) || 0,
-        sport: Number(data.sport) || 0
+        sport: Number(data.sport) || 0,
+        birthday: Number(data.birthday) || 0,
+        directions: Number(data.directions) || 0
       };
       featuredId = typeof data.featured === 'string' && data.featured ? data.featured : null;
       earnedSet = new Set(Array.isArray(data.earned) ? data.earned : []);
