@@ -263,6 +263,7 @@ await test('Организатор создаёт событие, пользов
     await admin.page.fill('#fTitle', 'Событие E2E');
     await admin.page.fill('#fDesc', 'Описание события E2E');
     await admin.page.fill('#fLocation', 'Конференц-зал');
+    await admin.page.selectOption('#fDirection', 'party');
     await admin.page.fill('#fStart', '2027-01-15T18:00');
     await admin.page.fill('#fEnd', '2027-01-15T20:00');
     await admin.page.fill('#fCapacity', '5');
@@ -277,6 +278,9 @@ await test('Организатор создаёт событие, пользов
     assert.ok(created, 'созданное событие отсутствует в API');
     assert.equal(created.capacity, 5);
     assert.equal(created.location, 'Конференц-зал');
+    assert.equal(created.direction, 'party');
+    const badge = await admin.page.locator('.event-card', { hasText: 'Событие E2E' }).locator('.event-badge.direction').textContent();
+    assert.equal(badge, 'Вечеринка');
   } finally {
     await admin.context.close();
   }

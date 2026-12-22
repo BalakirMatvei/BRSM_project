@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS events (
     ends_at TEXT,
     capacity INTEGER,
     kind TEXT NOT NULL DEFAULT 'event' CHECK (kind IN ('event', 'volunteer')),
+    direction TEXT,
     status TEXT NOT NULL DEFAULT 'published' CHECK (status IN ('published', 'cancelled')),
     created_by INTEGER NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP

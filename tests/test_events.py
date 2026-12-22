@@ -454,6 +454,33 @@ class EventsApiTest(unittest.TestCase):
             worker._send_telegram_message = original
             worker._async_sleep = original_sleep
 
+    def test_event_direction_create_update_and_display(self):
+        created = self._create(direction='quiz')
+        self.assertEqual(created.status_code, 201)
+        event = created.get_json()['event']
+        self.assertEqual(event['direction'], 'quiz')
+        event_id = event['id']
+        detail = self.client.get(f'/api/events/{event_id}', headers=self.headers_a).get_json()['event']
+        self.assertEqual(detail['direction'], 'quiz')
+        listing = self.client.get('/api/events?scope=upcoming', headers=self.headers_a).get_json()['events']
+        listed = next(item for item in listing if item['id'] == event_id)
+        self.assertEqual(listed['direction'], 'quiz')
+        updated = self.client.patch(f'/api/admin/events/{event_id}', json={'direction': 'sport'}, headers=self.headers_admin)
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(updated.get_json()['event']['direction'], 'sport')
+        admin_list = self.client.get('/api/admin/events', headers=self.headers_admin).get_json()['events']
+        admin_item = next(item for item in admin_list if item['id'] == event_id)
+        self.assertEqual(admin_item['direction'], 'sport')
+        cleared = self.client.patch(f'/api/admin/events/{event_id}', json={'direction': ''}, headers=self.headers_admin)
+        self.assertEqual(cleared.status_code, 200)
+        self.assertIsNone(cleared.get_json()['event']['direction'])
+        invalid_create = self._create(direction='unknown')
+        self.assertEqual(invalid_create.status_code, 400)
+        invalid_patch = self.client.patch(f'/api/admin/events/{event_id}', json={'direction': 'важное'}, headers=self.headers_admin)
+        self.assertEqual(invalid_patch.status_code, 400)
+        invalid_type = self.client.patch(f'/api/admin/events/{event_id}', json={'direction': 123}, headers=self.headers_admin)
+        self.assertEqual(invalid_type.status_code, 400)
+
     def test_cancel_finished_event_forbidden(self):
         finished_id = self._create(title='Завершённое', starts_at=iso(future(2)), ends_at=iso(future(4))).get_json()['event']['id']
         self.db.conn.execute(

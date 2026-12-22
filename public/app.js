@@ -40,6 +40,13 @@
   const ICON_STUDY = '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11.5V16c0 1.5 3 3 6 3s6-1.5 6-3v-4.5"/>';
   const ICON_SHIELD = '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>';
   const ICON_CHAT = '<path d="M20.5 11.5a8.5 8.5 0 0 1-12.5 7.4L3.5 20l1.2-4.2A8.5 8.5 0 1 1 20.5 11.5z"/><path d="M8.5 11.5h7M8.5 8.5h4.5"/>';
+  const EVENT_DIRECTIONS = {
+    volunteer: 'Волонтёрство',
+    dialogue: 'Диалог',
+    quiz: 'Викторины',
+    sport: 'Спорт',
+    party: 'Вечеринка'
+  };
   const ICON_SUN = '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>';
   const ICON_MOON = '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
 
@@ -879,6 +886,10 @@
   function isPast(iso) {
     const time = new Date(iso).getTime();
     return !Number.isNaN(time) && time <= Date.now();
+  }
+
+  function eventDirectionLabel(value) {
+    return value && EVENT_DIRECTIONS[value] ? EVENT_DIRECTIONS[value] : '';
   }
 
   function isEventFinished(event) {
@@ -2502,6 +2513,7 @@
     sheet.setAttribute('aria-modal', 'true');
     const isEdit = !!existing;
     const head = sheetHeader(isEdit ? 'Изменить мероприятие' : 'Новое мероприятие', 'formTitle');
+    const directionOptions = '<option value="">Без направления</option>' + Object.keys(EVENT_DIRECTIONS).map(key => '<option value="' + key + '">' + EVENT_DIRECTIONS[key] + '</option>').join('');
     const form = el('form');
     form.id = 'eventForm';
     form.noValidate = true;
@@ -2509,6 +2521,7 @@
       '<label class="field" for="fTitle"><span>Название</span><input id="fTitle" name="title" maxlength="100" placeholder="Новогодний бал" autocomplete="off"></label>' +
       '<label class="field" for="fDesc"><span>Описание</span><textarea id="fDesc" name="description" maxlength="1000" rows="3" placeholder="Что ждёт участников"></textarea></label>' +
       '<label class="field" for="fLocation"><span>Место</span><input id="fLocation" name="location" maxlength="120" placeholder="Актовый зал" autocomplete="off"></label>' +
+      '<label class="field" for="fDirection"><span>Направление</span><select id="fDirection" name="direction">' + directionOptions + '</select></label>' +
       '<div class="form-row"><label class="field" for="fStart"><span>Начало</span><input id="fStart" name="starts_at" type="datetime-local"></label>' +
       '<label class="field" for="fEnd"><span>Окончание</span><input id="fEnd" name="ends_at" type="datetime-local"></label></div>' +
       '<p class="form-hint">Время указывается по Минску</p>' +
@@ -2523,6 +2536,7 @@
     const fTitle = form.querySelector('#fTitle');
     const fDesc = form.querySelector('#fDesc');
     const fLocation = form.querySelector('#fLocation');
+    const fDirection = form.querySelector('#fDirection');
     const fStart = form.querySelector('#fStart');
     const fEnd = form.querySelector('#fEnd');
     const fCapacity = form.querySelector('#fCapacity');
@@ -2533,6 +2547,7 @@
       fTitle.value = existing.title;
       fDesc.value = existing.description || '';
       fLocation.value = existing.location;
+      fDirection.value = existing.direction && EVENT_DIRECTIONS[existing.direction] ? existing.direction : '';
       fStart.value = toMinskInput(existing.starts_at);
       fEnd.value = toMinskInput(existing.ends_at);
       fCapacity.value = existing.capacity != null ? String(existing.capacity) : '';
@@ -2546,6 +2561,7 @@
         title: fTitle.value.trim(),
         description: fDesc.value.trim(),
         location: fLocation.value.trim(),
+        direction: fDirection.value || null,
         starts_at: minskInputToIso(fStart.value),
         ends_at: fEnd.value ? minskInputToIso(fEnd.value) : null,
         capacity: fCapacity.value.trim() === '' ? null : Number(fCapacity.value.trim())
@@ -2860,6 +2876,8 @@
         const rel = relativeDay(ev.starts_at);
         if (rel) badges.appendChild(buildBadge(rel, rel === 'Сегодня' ? 'today' : 'soon'));
       }
+      const directionText = eventDirectionLabel(ev.direction);
+      if (directionText) badges.appendChild(buildBadge(directionText, 'direction'));
       if (badges.childNodes.length) body.appendChild(badges);
       body.appendChild(el('strong', 'event-title', ev.title));
       const meta = el('span', 'event-meta');
@@ -3166,6 +3184,8 @@
         const rel = relativeDay(ev.starts_at);
         if (rel) badges.appendChild(el('span', 'event-badge ' + (rel === 'Сегодня' ? 'today' : 'soon'), rel));
       }
+      const directionText = eventDirectionLabel(ev.direction);
+      if (directionText) badges.appendChild(el('span', 'event-badge direction', directionText));
       detailCard.appendChild(badges);
       const title = el('h2', ev.status === 'cancelled' ? 'event-detail-title-cancelled' : '', ev.title);
       detailCard.appendChild(title);
@@ -4591,7 +4611,9 @@
             item.appendChild(el('span', '', formatFullDate(ev.starts_at) + ' · ' + ev.location + ' · идут: ' + ev.going_count));
             const badges = el('div');
             badges.appendChild(el('span', 'role-badge', ev.status === 'cancelled' ? 'Отменено' : 'Опубликовано'));
-            if (ev.kind === 'volunteer') badges.appendChild(el('span', 'role-badge', 'Волонтёрство'));
+            const directionLabel = eventDirectionLabel(ev.direction);
+            if (directionLabel) badges.appendChild(el('span', 'role-badge', directionLabel));
+            else if (ev.kind === 'volunteer') badges.appendChild(el('span', 'role-badge', 'Волонтёрство'));
             item.appendChild(badges);
             const actions = el('div', 'row-actions');
             const editBtn = el('button', 'btn btn-sm btn-secondary', 'Изменить');

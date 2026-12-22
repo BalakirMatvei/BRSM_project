@@ -63,6 +63,13 @@ MAX_TEAM_SIZE = 20
 RATE_LIMITS = {'read': 120, 'write': 20, 'admin': 30, 'organizer': 30, 'qr': 6}
 QR_TTL = 60
 EVENT_KINDS = ('event', 'volunteer')
+EVENT_DIRECTIONS = {
+    'volunteer': 'Волонтёрство',
+    'dialogue': 'Диалог',
+    'quiz': 'Викторины',
+    'sport': 'Спорт',
+    'party': 'Вечеринка',
+}
 ACHIEVEMENT_TITLES = {
     'first': 'Первый шаг',
     'five': 'Активист',
@@ -693,7 +700,7 @@ def save_profile():
 
 
 EVENT_SELECT = """
-SELECT e.id, e.title, e.description, e.location, e.starts_at, e.ends_at, e.capacity, e.kind, e.status,
+SELECT e.id, e.title, e.description, e.location, e.starts_at, e.ends_at, e.capacity, e.kind, e.direction, e.status,
     (SELECT COUNT(*) FROM event_signups s WHERE s.event_id = e.id) AS going_count,
     EXISTS(SELECT 1 FROM event_signups s WHERE s.event_id = e.id AND s.tg_id = ?) AS i_am_going
 FROM events e
@@ -780,6 +787,7 @@ def _fetch_event(event_id, tg_id):
         'going_count': int(getattr(row, 'going_count', 0) or 0),
         'i_am_going': bool(int(getattr(row, 'i_am_going', 0) or 0)),
         'kind': getattr(row, 'kind', 'event') or 'event',
+        'direction': getattr(row, 'direction', None) or None,
         'status': getattr(row, 'status', 'published') or 'published',
     }
 
@@ -899,6 +907,17 @@ def _parse_event_payload(data, existing=None):
         result['kind'] = raw_kind
     elif not is_patch:
         result['kind'] = 'event'
+
+    if not is_patch or 'direction' in data:
+        raw_direction = data.get('direction')
+        if raw_direction is None or raw_direction == '':
+            result['direction'] = None
+        elif not isinstance(raw_direction, str) or raw_direction not in EVENT_DIRECTIONS:
+            return None, 'Некорректное направление мероприятия'
+        else:
+            result['direction'] = raw_direction
+    elif not is_patch:
+        result['direction'] = None
 
     starts_final = result.get('starts_at') if 'starts_at' in result else existing.get('starts_at')
     ends_final = result.get('ends_at') if 'ends_at' in result else existing.get('ends_at')
@@ -1080,6 +1099,7 @@ def list_events():
             'i_am_going': bool(int(getattr(row, 'i_am_going', 0) or 0)),
             'status': getattr(row, 'status', 'published') or 'published',
             'kind': getattr(row, 'kind', 'event') or 'event',
+            'direction': getattr(row, 'direction', None) or None,
         })
     return jsonify({'ok': True, 'events': items})
 
@@ -1289,8 +1309,8 @@ def admin_create_event():
         _db()
         .prepare(
             """
-            INSERT INTO events (title, description, location, starts_at, ends_at, capacity, kind, status, created_by, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 'published', ?, ?)
+            INSERT INTO events (title, description, location, starts_at, ends_at, capacity, kind, direction, status, created_by, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'published', ?, ?)
             RETURNING id
             """
         )
@@ -1302,6 +1322,7 @@ def admin_create_event():
             payload['ends_at'],
             payload['capacity'],
             payload.get('kind', 'event'),
+            payload.get('direction'),
             tg_id,
             _iso_utc(_now_utc()),
         )
@@ -1326,7 +1347,7 @@ def admin_update_event(event_id):
     payload, error = _parse_event_payload(data, existing=existing)
     if error:
         return jsonify({'ok': False, 'error': error}), 400
-    fields = [key for key in ('title', 'description', 'location', 'starts_at', 'ends_at', 'capacity', 'kind') if key in payload]
+    fields = [key for key in ('title', 'description', 'location', 'starts_at', 'ends_at', 'capacity', 'kind', 'direction') if key in payload]
     if fields:
         assignments = ', '.join(f'{key} = ?' for key in fields)
         params = [payload[key] for key in fields] + [event_id]
@@ -1643,6 +1664,7 @@ def organizer_active_events():
             'starts_at': getattr(row, 'starts_at', '') or '',
             'ends_at': getattr(row, 'ends_at', None) or None,
             'kind': getattr(row, 'kind', 'event') or 'event',
+            'direction': getattr(row, 'direction', None) or None,
             'status': getattr(row, 'status', 'published') or 'published',
             'capacity': int(capacity) if capacity is not None else None,
             'going_count': int(getattr(row, 'going_count', 0) or 0),
@@ -2092,6 +2114,7 @@ def admin_events_list():
             'going_count': int(getattr(row, 'going_count', 0) or 0),
             'i_am_going': bool(int(getattr(row, 'i_am_going', 0) or 0)),
             'kind': getattr(row, 'kind', 'event') or 'event',
+            'direction': getattr(row, 'direction', None) or None,
             'status': getattr(row, 'status', 'published') or 'published',
         })
     return jsonify({'ok': True, 'events': events})

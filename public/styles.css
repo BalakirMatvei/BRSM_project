@@ -1780,6 +1780,11 @@ body.auth-screen .toast {
   color: var(--badge-soon-ink);
 }
 
+.event-badge.direction {
+  background: var(--tint);
+  color: var(--link-red);
+}
+
 .event-badge.cancel,
 .event-badge.today {
   background: var(--red-soft);
