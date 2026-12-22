@@ -308,7 +308,7 @@ class BotTest(unittest.TestCase):
         self.db.conn.commit()
         self.post_update(self.message_update(USER_A, '/achievements'))
         msg = self.sent_messages[-1]
-        self.assertIn('Получено 1 из 13', msg['text'])
+        self.assertIn('Получено 1 из 16', msg['text'])
         self.assertIn('Ближайшая медаль', msg['text'])
         self.assertIn('Активист', msg['text'])
         self.assertIn('Прогресс: 1 из 5', msg['text'])

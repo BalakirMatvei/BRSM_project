@@ -757,7 +757,10 @@
     { id: 'disco_legend', title: 'Диско-легенда', desc: 'Посетите 3 вечеринки БРСМ.', stat: 'party', need: 3, tier: 'ruby', icon: 'discoball' },
     { id: 'sport', title: 'Спортивный дух', desc: 'Посетите спортивное мероприятие БРСМ.', stat: 'sport', need: 1, tier: 'silver', icon: 'dumbbell' },
     { id: 'lucky', title: 'Счастливый билет', desc: 'Посетите мероприятие в свой день рождения.', stat: 'birthday', need: 1, tier: 'gold', icon: 'ticket' },
-    { id: 'everywhere', title: 'Везде успел', desc: 'Посетите мероприятия трёх разных направлений за один месяц.', stat: 'directions', need: 3, tier: 'ruby', icon: 'compass' }
+    { id: 'everywhere', title: 'Везде успел', desc: 'Посетите мероприятия трёх разных направлений за один месяц.', stat: 'directions', need: 3, tier: 'ruby', icon: 'compass' },
+    { id: 'fighter', title: 'Боец', desc: 'Отработайте один студенческий отряд.', stat: 'brigades', need: 1, tier: 'bronze', icon: 'helmet' },
+    { id: 'commander', title: 'Будущий командир', desc: 'Отработайте три студенческих отряда.', stat: 'brigades', need: 3, tier: 'gold', icon: 'chevrons' },
+    { id: 'pride', title: 'Гордость движения', desc: 'Отработайте 36 календарных дней в студенческих отрядах.', stat: 'brigade_days', need: 36, tier: 'ruby', icon: 'num' }
   ];
 
   const TIERS = {
@@ -846,6 +849,17 @@
         '</g>' +
         '<path d="M-22 19 l1.4 3.4 3.4 1.4 -3.4 1.4 -1.4 3.4 -1.4 -3.4 -3.4 -1.4 3.4 -1.4z" opacity=".85"/>');
     }
+    if (a.icon === 'helmet') {
+      return g('<path d="M-20 4 C-20 -10 -12 -19 0 -19 C12 -19 20 -10 20 4 Z"/>' +
+        '<rect x="-3.5" y="-24" width="7" height="9" rx="3"/>' +
+        '<rect x="-26" y="2" width="52" height="7" rx="3.5"/>' +
+        '<path d="M-6 -13 C-2 -16 2 -16 6 -13" stroke="#fff" stroke-width="2" stroke-linecap="round" fill="none" opacity=".45"/>');
+    }
+    if (a.icon === 'chevrons') {
+      return g('<path d="M-18 -14 L0 -26 L18 -14 L18 -5 L0 -17 L-18 -5 Z"/>' +
+        '<path d="M-18 0 L0 -12 L18 0 L18 9 L0 -3 L-18 9 Z"/>' +
+        '<path d="M-18 14 L0 2 L18 14 L18 23 L0 11 L-18 23 Z"/>');
+    }
     if (a.icon === 'ticket') {
       return g('<path d="M-25 -14 H25 V-5 a5 5 0 0 0 0 10 V14 H-25 V5 a5 5 0 0 0 0 -10 Z"/>' +
         '<path d="M-8 -14 V14" stroke="#fff" stroke-width="2" stroke-dasharray="3 3" opacity=".55"/>' +
@@ -901,6 +915,17 @@
   function achievementProgress(stats, a) {
     const have = Math.min(Number(stats[a.stat]) || 0, a.need);
     return { have, done: have >= a.need, pct: Math.round(have / a.need * 100) };
+  }
+
+  function achievementUnit(stat) {
+    if (stat === 'invited') return ['друг', 'друга', 'друзей'];
+    if (stat === 'party') return ['вечеринка', 'вечеринки', 'вечеринок'];
+    if (stat === 'sport') return ['спортивное мероприятие', 'спортивных мероприятия', 'спортивных мероприятий'];
+    if (stat === 'birthday') return ['день рождения', 'дня рождения', 'дней рождения'];
+    if (stat === 'directions') return ['направление', 'направления', 'направлений'];
+    if (stat === 'brigades') return ['отряд', 'отряда', 'отрядов'];
+    if (stat === 'brigade_days') return ['день', 'дня', 'дней'];
+    return ['мероприятие', 'мероприятия', 'мероприятий'];
   }
 
   const MONTHS_SHORT = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
@@ -1302,7 +1327,7 @@
       states.forEach(s => container.querySelector('#' + s).classList.toggle('hidden', s !== id));
     }
 
-    let achStats = { attended: 0, streak: 0, volunteer: 0, invited: 0, party: 0, sport: 0, birthday: 0, directions: 0 };
+    let achStats = { attended: 0, streak: 0, volunteer: 0, invited: 0, party: 0, sport: 0, birthday: 0, directions: 0, brigades: 0, brigade_days: 0 };
     let achFeatured = null;
     let achEarned = [];
     let ticketMedalEl = null;
@@ -1452,7 +1477,9 @@
           party: Number(data.party) || 0,
           sport: Number(data.sport) || 0,
           birthday: Number(data.birthday) || 0,
-          directions: Number(data.directions) || 0
+          directions: Number(data.directions) || 0,
+          brigades: Number(data.brigades) || 0,
+          brigade_days: Number(data.brigade_days) || 0
         };
         achFeatured = typeof data.featured === 'string' ? data.featured : null;
         const earned = Array.isArray(data.earned) ? data.earned : ACHIEVEMENTS.filter(a => achievementProgress(achStats, a).done).map(a => a.id);
@@ -1564,7 +1591,7 @@
     const overallText = container.querySelector('#overallText');
     const overallBar = container.querySelector('#overallBar');
 
-    let stats = { attended: 0, streak: 0, volunteer: 0, invited: 0, party: 0, sport: 0, birthday: 0, directions: 0 };
+    let stats = { attended: 0, streak: 0, volunteer: 0, invited: 0, party: 0, sport: 0, birthday: 0, directions: 0, brigades: 0, brigade_days: 0 };
     let earnedSet = new Set();
     let featuredId = null;
     let detailSheet = null;
@@ -1617,11 +1644,7 @@
       const upcoming = ACHIEVEMENTS.map(a => ({ a, p: progress(a) })).filter(x => !x.p.done).sort((x, y) => y.p.pct - x.p.pct)[0];
       if (upcoming) {
         const left = upcoming.a.need - upcoming.p.have;
-        const unit = upcoming.a.stat === 'invited' ? ['друг', 'друга', 'друзей'] :
-          (upcoming.a.stat === 'party' ? ['вечеринка', 'вечеринки', 'вечеринок'] :
-            (upcoming.a.stat === 'sport' ? ['спортивное мероприятие', 'спортивных мероприятия', 'спортивных мероприятий'] :
-              (upcoming.a.stat === 'birthday' ? ['день рождения', 'дня рождения', 'дней рождения'] :
-                (upcoming.a.stat === 'directions' ? ['направление', 'направления', 'направлений'] : ['мероприятие', 'мероприятия', 'мероприятий']))));
+        const unit = achievementUnit(upcoming.a.stat);
         const word = (n, f) => {
           const m = n % 10;
           const h = n % 100;
@@ -1880,7 +1903,9 @@
         party: Number(data.party) || 0,
         sport: Number(data.sport) || 0,
         birthday: Number(data.birthday) || 0,
-        directions: Number(data.directions) || 0
+        directions: Number(data.directions) || 0,
+        brigades: Number(data.brigades) || 0,
+        brigade_days: Number(data.brigade_days) || 0
       };
       featuredId = typeof data.featured === 'string' && data.featured ? data.featured : null;
       earnedSet = new Set(Array.isArray(data.earned) ? data.earned : []);

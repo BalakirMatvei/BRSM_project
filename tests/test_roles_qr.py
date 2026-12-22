@@ -315,6 +315,32 @@ class RolesQrTest(unittest.TestCase):
         self.assertEqual(data['count'], 1)
         self.assertEqual(data['days'], 5)
 
+    def test_brigade_achievements(self):
+        periods = ((40, 31), (30, 17), (16, 5))
+        for i, (start_ago, end_ago) in enumerate(periods):
+            payload = {
+                'direction': 'construction',
+                'brigade_name': 'Отряд ' + str(i + 1),
+                'workplace': 'Объект',
+                'position': 'Боец',
+                'started_on': (self.now - timedelta(days=start_ago)).date().isoformat(),
+                'ended_on': (self.now - timedelta(days=end_ago)).date().isoformat(),
+            }
+            response = self.client.post('/api/brigades', json=payload, headers=self.h_student)
+            self.assertEqual(response.status_code, 200)
+            stats = self.client.get('/api/me/stats', headers=self.h_student).get_json()
+            if i == 0:
+                self.assertEqual(stats['brigades'], 1)
+                self.assertEqual(stats['brigade_days'], 10)
+                self.assertIn('fighter', stats['earned'])
+                self.assertNotIn('commander', stats['earned'])
+                self.assertNotIn('pride', stats['earned'])
+        stats = self.client.get('/api/me/stats', headers=self.h_student).get_json()
+        self.assertEqual(stats['brigades'], 3)
+        self.assertEqual(stats['brigade_days'], 36)
+        for code in ('fighter', 'commander', 'pride'):
+            self.assertIn(code, stats['earned'])
+
     def test_admin_panel_users_stats_audit_export(self):
         users = self.client.get('/api/admin/users?q=Иван', headers=self.h_admin)
         self.assertEqual(users.status_code, 200)

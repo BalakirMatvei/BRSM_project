@@ -58,6 +58,9 @@ ACHIEVEMENT_RULES = {
     'sport': ('sport', 1),
     'lucky': ('birthday', 1),
     'everywhere': ('directions', 3),
+    'fighter': ('brigades', 1),
+    'commander': ('brigades', 3),
+    'pride': ('brigade_days', 36),
 }
 MAX_LOGIN_ATTEMPTS = 5
 LOGIN_LOCK_SECONDS = 15 * 60
@@ -99,6 +102,9 @@ ACHIEVEMENT_TITLES = {
     'sport': 'Спортивный дух',
     'lucky': 'Счастливый билет',
     'everywhere': 'Везде успел',
+    'fighter': 'Боец',
+    'commander': 'Будущий командир',
+    'pride': 'Гордость движения',
 }
 SECURITY_CSP = (
     "default-src 'self'; "
@@ -1173,6 +1179,7 @@ def add_brigade():
         .bind(tg_id, direction, brigade_name, workplace, position, started_on, ended_on, days, now_iso)
         .run()
     )
+    _sync_achievements(tg_id, notify=True)
     return jsonify(_brigades_payload(tg_id))
 
 
@@ -1692,6 +1699,15 @@ def _compute_stats(tg_id):
                 month_key = starts.astimezone(minsk).strftime('%Y-%m')
                 month_directions.setdefault(month_key, set()).add(direction)
     directions = max((len(keys) for keys in month_directions.values()), default=0)
+    brigade_row = run_sync(
+        db.prepare(
+            'SELECT COUNT(*) AS c, COALESCE(SUM(days), 0) AS d FROM student_brigades WHERE tg_id = ?'
+        )
+        .bind(tg_id)
+        .first()
+    )
+    brigades = int(getattr(brigade_row, 'c', 0) or 0)
+    brigade_days = int(getattr(brigade_row, 'd', 0) or 0)
     now_iso = _iso_utc(_now_utc())
     res = run_sync(
         db.prepare(
@@ -1719,6 +1735,8 @@ def _compute_stats(tg_id):
         'sport': sport,
         'birthday': birthday,
         'directions': directions,
+        'brigades': brigades,
+        'brigade_days': brigade_days,
     }
 
 
