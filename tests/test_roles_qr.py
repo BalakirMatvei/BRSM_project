@@ -188,6 +188,33 @@ class RolesQrTest(unittest.TestCase):
         old_me = self.client.get('/api/me', headers=self.h_student).get_json()
         self.assertNotIn('roles', old_me) if False else None
 
+    def test_party_achievements(self):
+        for i in range(3):
+            eid = self.add_event('Вечеринка ' + str(i), -(i + 2) * 120, -(i + 1) * 120, 900008)
+            self.db.conn.execute("UPDATE events SET direction = 'party' WHERE id = ?", (eid,))
+            if i < 2:
+                self.db.conn.execute(
+                    "INSERT INTO attendance (event_id, tg_id, checked_at, checked_by, method) VALUES (?, ?, ?, 900008, 'manual')",
+                    (eid, base.USER_A, base.iso(self.now)),
+                )
+        self.db.conn.commit()
+        stats = self.client.get('/api/me/stats', headers=self.h_student).get_json()
+        self.assertEqual(stats['party'], 2)
+        self.assertIn('disco', stats['earned'])
+        self.assertNotIn('disco_legend', stats['earned'])
+        third = self.add_event('Вечеринка 2', -300, -240, 900008)
+        self.db.conn.execute("UPDATE events SET direction = 'party' WHERE id = ?", (third,))
+        self.db.conn.execute(
+            "INSERT INTO attendance (event_id, tg_id, checked_at, checked_by, method) VALUES (?, ?, ?, 900008, 'manual')",
+            (third, base.USER_A, base.iso(self.now)),
+        )
+        self.db.conn.commit()
+        stats = self.client.get('/api/me/stats', headers=self.h_student).get_json()
+        self.assertEqual(stats['party'], 3)
+        self.assertIn('disco_legend', stats['earned'])
+        featured = self.client.post('/api/achievements/featured', json={'achievement_id': 'disco_legend'}, headers=self.h_student)
+        self.assertEqual(featured.status_code, 200)
+
     def test_admin_panel_users_stats_audit_export(self):
         users = self.client.get('/api/admin/users?q=Иван', headers=self.h_admin)
         self.assertEqual(users.status_code, 200)

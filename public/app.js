@@ -742,7 +742,9 @@
     { id: 'streak', title: 'В огне', desc: 'Придите на 3 мероприятия подряд, не пропустив ни одного.', stat: 'streak', need: 3, tier: 'silver', icon: 'flame' },
     { id: 'vol', title: 'Волонтёр', desc: 'Поучаствуйте в 3 волонтёрских акциях.', stat: 'volunteer', need: 3, tier: 'emerald', icon: 'heart' },
     { id: 'team', title: 'Команда', desc: 'Приведите на мероприятия 3 друзей из своей группы.', stat: 'invited', need: 3, tier: 'bronze', icon: 'team' },
-    { id: 'flag', title: 'Знаменосец', desc: 'Посетите 50 мероприятий. Так держать!', stat: 'attended', need: 50, tier: 'ruby', icon: 'flag' }
+    { id: 'flag', title: 'Знаменосец', desc: 'Посетите 50 мероприятий. Так держать!', stat: 'attended', need: 50, tier: 'ruby', icon: 'flag' },
+    { id: 'disco', title: 'Звезда дискотеки', desc: 'Посетите вечеринку БРСМ.', stat: 'party', need: 1, tier: 'gold', icon: 'disco' },
+    { id: 'disco_legend', title: 'Диско-легенда', desc: 'Посетите 3 вечеринки БРСМ.', stat: 'party', need: 3, tier: 'ruby', icon: 'discoball' }
   ];
 
   const TIERS = {
@@ -814,6 +816,27 @@
     if (a.icon === 'team') {
       return g('<circle cx="-15" cy="-6" r="5.5"/><circle cx="15" cy="-6" r="5.5"/><circle cx="0" cy="-10" r="7"/>' +
         '<path d="M-26 20 a11 13 0 0 1 22 0Z"/><path d="M4 20 a11 13 0 0 1 22 0Z"/><path d="M-13 20 a13 16 0 0 1 26 0Z"/>');
+    }
+    if (a.icon === 'disco') {
+      return g('<polygon points="' + starPoints(0, 2, 20, 8.4) + '"/>' +
+        '<path d="M-24 -16 l2 5 5 2 -5 2 -2 5 -2 -5 -5 -2 5 -2z" opacity=".85"/>' +
+        '<path d="M25 -14 l1.6 4 4 1.6 -4 1.6 -1.6 4 -1.6 -4 -4 -1.6 4 -1.6z" opacity=".85"/>' +
+        '<path d="M22 17 l1.3 3.2 3.2 1.3 -3.2 1.3 -1.3 3.2 -1.3 -3.2 -3.2 -1.3 3.2 -1.3z" opacity=".7"/>');
+    }
+    if (a.icon === 'discoball') {
+      return g('<rect x="-1.3" y="-30" width="2.6" height="13" rx="1.3"/>' +
+        '<rect x="-5" y="-19" width="10" height="4" rx="1.5"/>' +
+        '<circle cx="0" cy="2" r="19"/>' +
+        '<circle cx="0" cy="2" r="13" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="1.2"/>' +
+        '<g fill="#fff" opacity=".55">' +
+        '<rect x="-3.5" y="-13" width="6.5" height="5" rx="1"/>' +
+        '<rect x="4.5" y="-9" width="5" height="5" rx="1"/>' +
+        '<rect x="-11" y="-5" width="5.5" height="5" rx="1"/>' +
+        '<rect x="-2" y="-1" width="6" height="5" rx="1"/>' +
+        '<rect x="-8" y="6" width="5" height="5" rx="1"/>' +
+        '<rect x="1.5" y="9" width="5" height="5" rx="1"/>' +
+        '<rect x="7" y="2" width="5" height="5" rx="1"/>' +
+        '</g>');
     }
     return '';
   }
@@ -1244,7 +1267,7 @@
       states.forEach(s => container.querySelector('#' + s).classList.toggle('hidden', s !== id));
     }
 
-    let achStats = { attended: 0, streak: 0, volunteer: 0, invited: 0 };
+    let achStats = { attended: 0, streak: 0, volunteer: 0, invited: 0, party: 0 };
     let achFeatured = null;
     let achEarned = [];
     let ticketMedalEl = null;
@@ -1390,7 +1413,8 @@
           attended: Number(data.attended) || 0,
           streak: Number(data.streak) || 0,
           volunteer: Number(data.volunteer) || 0,
-          invited: Number(data.invited) || 0
+          invited: Number(data.invited) || 0,
+          party: Number(data.party) || 0
         };
         achFeatured = typeof data.featured === 'string' ? data.featured : null;
         const earned = Array.isArray(data.earned) ? data.earned : ACHIEVEMENTS.filter(a => achievementProgress(achStats, a).done).map(a => a.id);
@@ -1502,7 +1526,7 @@
     const overallText = container.querySelector('#overallText');
     const overallBar = container.querySelector('#overallBar');
 
-    let stats = { attended: 0, streak: 0, volunteer: 0, invited: 0 };
+    let stats = { attended: 0, streak: 0, volunteer: 0, invited: 0, party: 0 };
     let earnedSet = new Set();
     let featuredId = null;
     let detailSheet = null;
@@ -1555,7 +1579,8 @@
       const upcoming = ACHIEVEMENTS.map(a => ({ a, p: progress(a) })).filter(x => !x.p.done).sort((x, y) => y.p.pct - x.p.pct)[0];
       if (upcoming) {
         const left = upcoming.a.need - upcoming.p.have;
-        const unit = upcoming.a.stat === 'invited' ? ['друг', 'друга', 'друзей'] : ['мероприятие', 'мероприятия', 'мероприятий'];
+        const unit = upcoming.a.stat === 'invited' ? ['друг', 'друга', 'друзей'] :
+          (upcoming.a.stat === 'party' ? ['вечеринка', 'вечеринки', 'вечеринок'] : ['мероприятие', 'мероприятия', 'мероприятий']);
         const word = (n, f) => {
           const m = n % 10;
           const h = n % 100;
@@ -1810,7 +1835,8 @@
         attended: Number(data.attended) || 0,
         streak: Number(data.streak) || 0,
         volunteer: Number(data.volunteer) || 0,
-        invited: Number(data.invited) || 0
+        invited: Number(data.invited) || 0,
+        party: Number(data.party) || 0
       };
       featuredId = typeof data.featured === 'string' && data.featured ? data.featured : null;
       earnedSet = new Set(Array.isArray(data.earned) ? data.earned : []);
