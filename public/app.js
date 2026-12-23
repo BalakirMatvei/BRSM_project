@@ -1300,7 +1300,7 @@
       '<main id="cabinetContent" class="hidden">' +
       ticketMarkup('pass') +
       '<a class="menu-card cabinet-menu" href="#/achievements"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="5"/><path d="M8.5 13.5L7 22l5-2.5L17 22l-1.5-8.5"/></svg></span><span class="menu-txt"><strong>Достижения</strong><span>Медали и прогресс активности</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>' +
-      '<a class="menu-card cabinet-menu" id="pointsCard" href="#/points"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6 5.5 6 .9-4.3 4.2 1 6L12 16.8 6.7 19.6l1-6L3.4 9.4l6-.9z"/></svg></span><span class="menu-txt"><strong>Баллы активности</strong><span>Ваши баллы и рейтинг студентов</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>' +
+      '<a class="menu-card cabinet-menu" id="pointsCard" href="#/points"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6 5.5 6 .9-4.3 4.2 1 6L12 16.8 6.7 19.6l1-6L3.4 9.4l6-.9z"/></svg></span><span class="menu-txt"><strong>Баллы активности</strong><span>Баллы, промокод дня и рейтинг</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>' +
       '<a class="menu-card cabinet-menu" id="brigadesCard" href="#/brigades"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="3"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 12h18"/></svg></span><span class="menu-txt"><strong>Студенческие отряды</strong><span>Количество отрядов и дни работы</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>' +
       '<a class="menu-card cabinet-menu support-card" id="supportCard" href="#/support"><span class="ic">' + makeSvg(ICON_CHAT).outerHTML + '</span><span class="menu-txt"><strong>Поддержка</strong><span>Ошибки, идеи и вопросы</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>' +
       '<a class="menu-card cabinet-menu admin-card hidden" id="adminCard" href="#/admin"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg></span><span class="menu-txt"><strong>Панель администратора</strong><span>Люди, роли, события и статистика</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>' +
@@ -4577,6 +4577,14 @@
       '<section class="state hidden" id="pointsError"><strong>Не удалось загрузить данные</strong><span>Проверьте соединение и попробуйте ещё раз.</span><div class="state-actions"><button type="button" class="btn btn-secondary" id="pointsRetry">Повторить</button><a class="btn btn-secondary" id="pointsSupport" href="' + supportUrl({ type: 'bug', screen: 'points', code: 'NO_CONNECTION' }) + '">Написать в поддержку</a></div></section>' +
       '<div id="pointsContent" class="hidden">' +
         '<section class="points-hero"><span>Ваши баллы активности</span><strong id="pointsMine">0</strong></section>' +
+        '<h2 class="section-title">Промокод дня</h2>' +
+        '<section class="promo-card" id="promoCard">' +
+          '<p class="promo-status" id="promoStatus">Проверяем промокод дня…</p>' +
+          '<form id="promoForm" class="promo-form hidden" novalidate>' +
+            '<input id="promoInput" type="text" maxlength="32" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Введите промокод" aria-label="Промокод дня">' +
+            '<button type="submit" class="btn btn-primary" id="promoApply">Применить</button>' +
+          '</form>' +
+        '</section>' +
         '<h2 class="section-title">История начислений</h2>' +
         '<div id="pointsHistory" class="points-history"></div>' +
         '<h2 class="section-title">Рейтинг</h2>' +
@@ -4607,9 +4615,14 @@
     const selectedEl = container.querySelector('#pointsSelected');
     const amountInput = container.querySelector('#pointsAmount');
     const reasonInput = container.querySelector('#pointsReason');
+    const promoForm = container.querySelector('#promoForm');
+    const promoInput = container.querySelector('#promoInput');
+    const promoApply = container.querySelector('#promoApply');
+    const promoStatus = container.querySelector('#promoStatus');
     let selectedStudent = null;
     let searchTimer = null;
     let searchSeq = 0;
+    let promoBusy = false;
 
     function plural(n, forms) {
       const m = Math.abs(n) % 10;
@@ -4722,8 +4735,29 @@
       }, 260);
     });
 
+    function renderPromo(promo) {
+      const active = !!(promo && promo.active);
+      const redeemed = !!(promo && promo.redeemed);
+      if (!active) {
+        promoForm.classList.add('hidden');
+        promoStatus.className = 'promo-status is-muted';
+        promoStatus.textContent = 'Промокод дня ещё не задан. Загляните позже.';
+        return;
+      }
+      if (redeemed) {
+        promoForm.classList.add('hidden');
+        promoStatus.className = 'promo-status is-success';
+        promoStatus.textContent = 'Промокод дня активирован — +1 балл активности уже начислен.';
+        return;
+      }
+      promoForm.classList.remove('hidden');
+      promoStatus.className = 'promo-status is-ready';
+      promoStatus.textContent = 'Введите промокод дня и получите +1 балл активности. Он действует один день, ввести его можно один раз.';
+    }
+
     function apply(data) {
       container.querySelector('#pointsMine').textContent = String(Number(data.my_points) || 0);
+      renderPromo(data.promo);
       renderHistory(data.history);
       renderRating(data.rating);
       awardWrap.classList.toggle('hidden', !data.can_award);
@@ -4763,6 +4797,45 @@
     }
 
     container.querySelector('#pointsRetry').addEventListener('click', load);
+
+    promoForm.addEventListener('submit', async e => {
+      e.preventDefault();
+      if (promoBusy) return;
+      const code = promoInput.value.trim().toUpperCase();
+      if (!code) {
+        haptic('error');
+        showToast('Введите промокод', true);
+        promoInput.focus();
+        return;
+      }
+      promoBusy = true;
+      setLoading(promoApply, true);
+      try {
+        const data = await apiJson('/api/promo/redeem', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code })
+        });
+        if (!alive.value) return;
+        promoInput.value = '';
+        haptic('success');
+        const added = Number(data.added) || 1;
+        if (data.promo) renderPromo(data.promo);
+        if (typeof data.total === 'number') container.querySelector('#pointsMine').textContent = String(data.total);
+        showToast('Промокод принят: +' + added + ' ' + plural(added, ['балл', 'балла', 'баллов']) + ' активности');
+        await refreshPoints(true);
+      } catch (err) {
+        if (!alive.value) return;
+        haptic('error');
+        showToast(err.message || 'Не удалось применить промокод', true);
+        if (err && err.data && (err.data.code === 'promo_used' || err.data.code === 'promo_inactive' || err.data.code === 'not_registered')) {
+          await refreshPoints(true);
+        }
+      } finally {
+        promoBusy = false;
+        if (alive.value) setLoading(promoApply, false);
+      }
+    });
 
     form.addEventListener('submit', async e => {
       e.preventDefault();
@@ -5073,6 +5146,7 @@
             ['people', 'Люди', 'Поиск по ФИО, билету, группе и телефону', '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>'],
             ['organizers', 'Организаторы', 'Текущие организаторы и снятие роли', '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.4c2 .7 3.5 2.4 3.5 5.6"/>'],
             ['events', 'События', 'Все мероприятия, редактирование и отмена', '<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>'],
+            ['promo', 'Ежедневный промокод', 'Задание промокода дня: 1 день, +1 балл активности', '<path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0l-7-7A2 2 0 0 1 3 12.2V5a2 2 0 0 1 2-2h7.2a2 2 0 0 1 1.4.6l7 7a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/>'],
             ['brigades', 'Верификация студотрядов', 'Заявки студентов: подтверждение отрядов и дней работы', '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/><path d="M4 7l5-5 4 4 6-5"/>'],
             ['stats', 'Статистика', 'Регистрации, факультеты, курсы и посещаемость', '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'],
             ['audit', 'Журнал', 'Последние действия администраторов и организаторов', '<path d="M6 3h9l4 4v14H6zM15 3v4h4M9 12h7M9 16h7"/>'],
@@ -5483,6 +5557,118 @@
         '<div class="row-actions admin-brigade-tabs" id="brigTabs"></div>' +
         '<div class="admin-list" id="adminBrigades"></div>';
       loadBrigades();
+      ctx.restoreScroll();
+      return () => { alive.value = false; clearSheets(); };
+    }
+
+    if (section === 'promo') {
+      shell('Ежедневный промокод', 'Задание промокода дня: действует 1 день, студенту +1 балл активности', skeletonHtml());
+      function formatPromoDay(day) {
+        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day || ''));
+        return m ? (m[3] + '.' + m[2] + '.' + m[1]) : String(day || '');
+      }
+      async function loadPromoAdmin() {
+        try {
+          const data = await apiJson('/api/admin/promo');
+          if (!alive.value) return;
+          container.innerHTML = backLink(base) +
+            '<header class="top"><h1>Ежедневный промокод</h1><p>Задание промокода дня: действует 1 день, студенту +1 балл активности</p></header>' +
+            '<div class="admin-list" id="adminPromoWrap"></div>';
+          const wrap = container.querySelector('#adminPromoWrap');
+          const active = data.active;
+          if (active) {
+            const card = el('div', 'admin-item promo-admin');
+            card.appendChild(el('span', 'role-badge', 'Активен сегодня'));
+            card.appendChild(el('span', '', 'Промокод на ' + formatPromoDay(active.day)));
+            card.appendChild(el('strong', 'promo-admin-code', active.code));
+            card.appendChild(el('span', '', 'Действует до 23:59 ' + formatPromoDay(active.day) + ' (Минск)'));
+            card.appendChild(el('span', '', 'Активировали студентов: ' + (Number(active.redemptions) || 0)));
+            card.appendChild(el('span', '', 'Новый промокод можно задать завтра.'));
+            wrap.appendChild(card);
+          } else {
+            const card = el('div', 'admin-item');
+            card.appendChild(el('strong', '', 'Промокод на сегодня ещё не задан'));
+            card.appendChild(el('span', '', 'Промокод действует до конца сегодняшнего дня (по Минску). Студент сможет ввести его один раз и получит +1 балл активности.'));
+            const form = el('form', 'promo-admin-form');
+            form.id = 'promoAdminForm';
+            form.noValidate = true;
+            const field = el('div', 'field');
+            const label = el('label', '', 'Промокод на сегодня');
+            label.htmlFor = 'promoAdminCode';
+            field.appendChild(label);
+            const input = el('input');
+            input.id = 'promoAdminCode';
+            input.type = 'text';
+            input.maxLength = 32;
+            input.autocomplete = 'off';
+            input.autocapitalize = 'characters';
+            input.spellcheck = false;
+            input.placeholder = 'Например, BRSM2026';
+            field.appendChild(input);
+            form.appendChild(field);
+            form.appendChild(el('p', 'form-hint', 'От 3 до 32 символов: буквы, цифры, дефис или подчёркивание. Буквы приводятся к заглавным.'));
+            const submit = el('button', 'btn btn-primary btn-block', 'Задать промокод на сегодня');
+            submit.type = 'submit';
+            submit.id = 'promoAdminSave';
+            form.appendChild(submit);
+            form.addEventListener('input', () => {
+              const upper = input.value.toUpperCase();
+              if (input.value !== upper) input.value = upper;
+            });
+            form.addEventListener('submit', async e => {
+              e.preventDefault();
+              const code = input.value.trim();
+              if (code.length < 3) {
+                haptic('error');
+                showToast('Промокод должен быть не короче 3 символов', true);
+                input.focus();
+                return;
+              }
+              const ok = await openConfirm({
+                title: 'Задать промокод на сегодня?',
+                text: 'Промокод «' + code + '» будет действовать до конца дня. Изменить его до завтра нельзя.',
+                okLabel: 'Задать промокод',
+                cancelLabel: 'Отмена',
+                danger: false
+              });
+              if (!ok || !alive.value) return;
+              setLoading(submit, true);
+              try {
+                await apiJson('/api/admin/promo', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ code })
+                });
+                if (!alive.value) return;
+                haptic('success');
+                showToast('Промокод дня задан');
+                loadPromoAdmin();
+              } catch (err) {
+                if (!alive.value) return;
+                setLoading(submit, false);
+                haptic('error');
+                showToast(err.message || 'Не удалось задать промокод', true);
+              }
+            });
+            card.appendChild(form);
+            wrap.appendChild(card);
+          }
+          wrap.appendChild(el('h2', 'section-title', 'Последние промокоды'));
+          const historyList = el('div', 'admin-list');
+          const history = Array.isArray(data.history) ? data.history : [];
+          if (!history.length) historyList.appendChild(el('div', 'state', 'Промокоды ещё не задавались'));
+          history.forEach(item => {
+            const node = el('div', 'admin-item');
+            node.appendChild(el('strong', '', item.code));
+            node.appendChild(el('span', '', formatPromoDay(item.day) + ' · активировали студентов: ' + (Number(item.redemptions) || 0)));
+            historyList.appendChild(node);
+          });
+          wrap.appendChild(historyList);
+        } catch (err) {
+          if (alive.value) showError(err);
+        }
+      }
+      loadPromoAdmin();
       ctx.restoreScroll();
       return () => { alive.value = false; clearSheets(); };
     }

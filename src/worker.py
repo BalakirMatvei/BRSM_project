@@ -89,6 +89,9 @@ BRIGADE_DIRECTIONS = {
 }
 MAX_BRIGADES = 20
 BRIGADE_STATUSES = ('pending', 'approved', 'rejected')
+PROMO_POINTS = 1
+PROMO_REASON = 'Промокод дня'
+PROMO_CODE_RE = re.compile(r'[0-9A-ZА-ЯЁ_-]{3,32}')
 ACHIEVEMENT_TITLES = {
     'first': 'Первый шаг',
     'five': 'Активист',
@@ -757,6 +760,20 @@ def _iso_utc(dt):
     return dt.strftime('%Y-%m-%dT%H:%M:%SZ')
 
 
+def _minsk_tz():
+    return timezone(timedelta(hours=3))
+
+
+def _promo_day(now=None):
+    return (now or _now_utc()).astimezone(_minsk_tz()).strftime('%Y-%m-%d')
+
+
+def _promo_day_expires(day_str):
+    day = datetime.strptime(day_str, '%Y-%m-%d').date()
+    start = datetime(day.year, day.month, day.day, tzinfo=_minsk_tz())
+    return (start + timedelta(days=1)).astimezone(timezone.utc)
+
+
 def _admin_ids():
     raw = str(getattr(_env(), 'ADMIN_TG_IDS', '') or '')
     ids = set()
@@ -1269,6 +1286,74 @@ def _short_student_name(full_name):
     return parts[0] if parts else 'Без имени'
 
 
+def _normalize_promo_code(raw):
+    if not isinstance(raw, str):
+        return ''
+    return raw.strip().upper()
+
+
+def _promo_code_valid(code):
+    return bool(code) and PROMO_CODE_RE.fullmatch(code) is not None
+
+
+def _promo_row_for_day(day):
+    if not day:
+        return None
+    return run_sync(
+        _db()
+        .prepare('SELECT id, day, code, created_by, created_at, expires_at FROM daily_promo_codes WHERE day = ?')
+        .bind(day)
+        .first()
+    )
+
+
+def _promo_status_for(tg_id, now=None):
+    now = now or _now_utc()
+    today = _promo_day(now)
+    base_status = {
+        'active': False,
+        'redeemed': False,
+        'redeemed_at': None,
+        'day': today,
+        'expires_at': None,
+        'points': PROMO_POINTS,
+    }
+    row = _promo_row_for_day(today)
+    if row is None:
+        return base_status
+    expires_at = getattr(row, 'expires_at', '') or ''
+    expires_dt = _parse_utc(expires_at)
+    if expires_dt is None or expires_dt <= now:
+        return base_status
+    promo_id = int(getattr(row, 'id', 0) or 0)
+    used = run_sync(
+        _db()
+        .prepare('SELECT redeemed_at FROM promo_code_redemptions WHERE promo_id = ? AND tg_id = ?')
+        .bind(promo_id, tg_id)
+        .first()
+    )
+    return {
+        'active': True,
+        'redeemed': used is not None,
+        'redeemed_at': (getattr(used, 'redeemed_at', '') or '') if used is not None else None,
+        'day': today,
+        'expires_at': expires_at,
+        'points': PROMO_POINTS,
+    }
+
+
+def _promo_admin_item(row):
+    return {
+        'id': int(getattr(row, 'id', 0) or 0),
+        'day': getattr(row, 'day', '') or '',
+        'code': getattr(row, 'code', '') or '',
+        'created_by': int(getattr(row, 'created_by', 0) or 0),
+        'created_at': getattr(row, 'created_at', '') or '',
+        'expires_at': getattr(row, 'expires_at', '') or '',
+        'redemptions': int(getattr(row, 'redemptions', 0) or 0),
+    }
+
+
 def _points_rating(tg_id):
     db = _db()
     own_row = run_sync(
@@ -1311,7 +1396,7 @@ def _points_rating(tg_id):
             'reason': getattr(row, 'reason', '') or '',
             'created_at': created,
         })
-    return {'ok': True, 'my_points': my_points, 'rating': rating, 'history': history, 'can_award': _is_organizer(tg_id)}
+    return {'ok': True, 'my_points': my_points, 'rating': rating, 'history': history, 'can_award': _is_organizer(tg_id), 'promo': _promo_status_for(tg_id)}
 
 
 @app.get('/api/points')
@@ -1407,6 +1492,148 @@ def add_points():
             'tg_id': raw_tg_id,
             'full_name': getattr(target, 'full_name', '') or '',
         },
+    })
+
+
+@app.get('/api/admin/promo')
+def admin_promo_get():
+    actor, err = _admin_required()
+    if err is not None:
+        return err
+    res = run_sync(
+        _db()
+        .prepare(
+            'SELECT p.id, p.day, p.code, p.created_by, p.created_at, p.expires_at, '
+            '(SELECT COUNT(*) FROM promo_code_redemptions r WHERE r.promo_id = p.id) AS redemptions '
+            'FROM daily_promo_codes p ORDER BY p.day DESC LIMIT 14'
+        )
+        .all()
+    )
+    rows = getattr(res, 'results', res) or []
+    history = [_promo_admin_item(row) for row in rows]
+    today = _promo_day()
+    active = None
+    for item in history:
+        if item['day'] == today:
+            active = item
+            break
+    return jsonify({
+        'ok': True,
+        'today': today,
+        'active': active,
+        'can_set': active is None,
+        'history': history,
+    })
+
+
+@app.post('/api/admin/promo')
+def admin_promo_set():
+    actor, err = _admin_required()
+    if err is not None:
+        return err
+    data, body_error = _read_json_object()
+    if body_error is not None:
+        return body_error
+    code = _normalize_promo_code(data.get('code'))
+    if not _promo_code_valid(code):
+        return jsonify({
+            'ok': False,
+            'error': 'Промокод: от 3 до 32 символов, буквы, цифры, дефис или подчёркивание',
+        }), 400
+    now = _now_utc()
+    day = _promo_day(now)
+    db = _db()
+    if _promo_row_for_day(day) is not None:
+        return jsonify({'ok': False, 'error': 'Промокод на сегодня уже задан', 'code': 'promo_exists'}), 409
+    created_at = _iso_utc(now)
+    expires_at = _iso_utc(_promo_day_expires(day))
+    try:
+        run_sync(
+            db.prepare(
+                'INSERT INTO daily_promo_codes (day, code, created_by, created_at, expires_at) '
+                'VALUES (?, ?, ?, ?, ?)'
+            )
+            .bind(day, code, actor, created_at, expires_at)
+            .run()
+        )
+    except Exception as exc:
+        if 'UNIQUE' in str(exc).upper():
+            return jsonify({'ok': False, 'error': 'Промокод на сегодня уже задан', 'code': 'promo_exists'}), 409
+        raise
+    _audit(actor, 'promo.set', 'promo', day)
+    return jsonify({
+        'ok': True,
+        'today': day,
+        'promo': {
+            'day': day,
+            'code': code,
+            'created_at': created_at,
+            'expires_at': expires_at,
+            'redemptions': 0,
+        },
+    })
+
+
+@app.post('/api/promo/redeem')
+def redeem_promo():
+    tg_id, err = _auth_required()
+    if err is not None:
+        return err
+    data, body_error = _read_json_object()
+    if body_error is not None:
+        return body_error
+    raw = data.get('code')
+    if not isinstance(raw, str) or not raw.strip():
+        return jsonify({'ok': False, 'error': 'Введите промокод'}), 400
+    code = _normalize_promo_code(raw)
+    db = _db()
+    profile = run_sync(db.prepare('SELECT 1 AS ok FROM profiles WHERE tg_id = ?').bind(tg_id).first())
+    if profile is None:
+        return jsonify({'ok': False, 'error': 'Сначала зарегистрируйтесь', 'code': 'not_registered'}), 403
+    now = _now_utc()
+    day = _promo_day(now)
+    row = _promo_row_for_day(day)
+    expires_dt = _parse_utc(getattr(row, 'expires_at', '')) if row is not None else None
+    if row is None or expires_dt is None or expires_dt <= now:
+        return jsonify({
+            'ok': False,
+            'error': 'Промокод дня сейчас не активен',
+            'code': 'promo_inactive',
+        }), 400
+    stored = str(getattr(row, 'code', '') or '')
+    if not _promo_code_valid(code) or not hmac.compare_digest(code.encode('utf-8'), stored.encode('utf-8')):
+        return jsonify({'ok': False, 'error': 'Неверный промокод', 'code': 'promo_wrong'}), 400
+    promo_id = int(getattr(row, 'id', 0) or 0)
+    now_iso = _iso_utc(now)
+    redeemed = run_sync(
+        db.prepare(
+            'INSERT OR IGNORE INTO promo_code_redemptions (promo_id, tg_id, redeemed_at) '
+            'VALUES (?, ?, ?) RETURNING redeemed_at'
+        )
+        .bind(promo_id, tg_id, now_iso)
+        .first()
+    )
+    if redeemed is None:
+        return jsonify({
+            'ok': False,
+            'error': 'Вы уже использовали этот промокод',
+            'code': 'promo_used',
+        }), 409
+    run_sync(
+        db.prepare(
+            'INSERT INTO activity_points (tg_id, points, reason, awarded_by, created_at) VALUES (?, ?, ?, ?, ?)'
+        )
+        .bind(tg_id, PROMO_POINTS, PROMO_REASON, tg_id, now_iso)
+        .run()
+    )
+    total_row = run_sync(
+        db.prepare('SELECT COALESCE(SUM(points), 0) AS s FROM activity_points WHERE tg_id = ?').bind(tg_id).first()
+    )
+    return jsonify({
+        'ok': True,
+        'added': PROMO_POINTS,
+        'total': int(getattr(total_row, 's', 0) or 0),
+        'promo': _promo_status_for(tg_id, now),
     })
 
 

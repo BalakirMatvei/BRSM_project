@@ -3326,3 +3326,109 @@ html.theme-animating * {
 .points-award-group {
   margin-top: var(--s-12);
 }
+
+.promo-card {
+  display: grid;
+  gap: var(--s-12);
+  padding: var(--s-16);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  box-shadow: var(--ui-ring), var(--ui-shadow);
+}
+
+.promo-status {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.promo-status.is-ready {
+  color: var(--ink);
+  font-weight: var(--font-weight-medium);
+}
+
+.promo-status.is-success {
+  color: var(--link-red);
+  font-weight: var(--font-weight-semibold);
+}
+
+.promo-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s-8);
+  align-items: center;
+}
+
+.promo-form input {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--btn-min-h);
+  padding: var(--s-12) var(--s-14);
+  border: var(--border-line);
+  border-radius: var(--radius-md);
+  background: var(--field);
+  color: var(--ink);
+  font-family: var(--font-family);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.promo-form input::placeholder {
+  color: var(--muted);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: 0;
+  text-transform: none;
+  opacity: 1;
+}
+
+.promo-form input:focus {
+  border-color: var(--b-red);
+  box-shadow: 0 0 0 var(--s-3) var(--b-glow-red);
+}
+
+.promo-form .btn {
+  white-space: nowrap;
+}
+
+.admin-item .promo-admin-code {
+  font-size: 28px;
+  letter-spacing: 0.04em;
+  color: var(--link-red);
+  font-variant-numeric: tabular-nums;
+  user-select: all;
+  -webkit-user-select: all;
+}
+
+.promo-admin-form {
+  display: grid;
+  gap: var(--s-12);
+  margin-top: var(--s-8);
+}
+
+.promo-admin-form .field {
+  margin-top: 0;
+}
+
+.promo-admin-form .field input {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.promo-admin-form .field input::placeholder {
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.promo-admin-form .form-hint {
+  margin-top: 0;
+}
+
+.promo-admin-form .btn {
+  width: 100%;
+}
