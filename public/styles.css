@@ -3040,6 +3040,67 @@ html.theme-animating * {
   color: var(--badge-cancel-ink);
 }
 
+.brigade-reason {
+  display: grid;
+  gap: var(--s-2);
+  width: 100%;
+  margin-top: var(--s-4);
+  padding: var(--s-10) var(--s-12);
+  border-radius: var(--radius-md);
+  background: var(--red-soft);
+  color: var(--badge-cancel-ink);
+}
+
+.brigade-reason strong {
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  opacity: 0.85;
+}
+
+.brigade-reason span {
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.brigade-reject-box {
+  display: grid;
+  gap: var(--s-8);
+  margin-bottom: var(--s-12);
+  padding: var(--s-12);
+  border-radius: var(--radius-lg);
+  background: var(--red-soft);
+}
+
+.brigade-reject-box label {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--badge-cancel-ink);
+}
+
+.brigade-reject-box .brigade-reject-input {
+  width: 100%;
+  min-height: 84px;
+  padding: var(--s-10) var(--s-12);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--font-size-md);
+  resize: vertical;
+}
+
+.brigade-reject-box .brigade-reject-input:focus {
+  outline: none;
+  border-color: var(--link-red);
+}
+
+.brigade-reject-hint {
+  font-size: var(--font-size-xs);
+  color: var(--muted);
+}
+
 .admin-brigade-tabs {
   margin-bottom: var(--s-14);
 }

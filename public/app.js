@@ -4893,6 +4893,12 @@
         node.appendChild(el('strong', '', item.brigade_name));
         node.appendChild(el('span', '', item.workplace + ' · ' + item.position));
         node.appendChild(el('span', '', formatIsoDate(item.started_on) + ' — ' + formatIsoDate(item.ended_on) + ' · ' + item.days + ' ' + plural(item.days, ['день', 'дня', 'дней'])));
+        if (status === 'rejected' && item.reject_reason) {
+          const reason = el('div', 'brigade-reason');
+          reason.appendChild(el('strong', '', 'Причина отклонения'));
+          reason.appendChild(el('span', '', item.reject_reason));
+          node.appendChild(reason);
+        }
         listEl.appendChild(node);
       });
     }
@@ -5313,12 +5319,35 @@
         card.appendChild(el('span', '', 'Период: ' + formatBirthDate(item.started_on) + ' — ' + formatBirthDate(item.ended_on) + ' (' + item.days + ' дн.)'));
         if (item.created_at) card.appendChild(el('span', '', 'Отправлено: ' + formatFullDate(item.created_at)));
         if (item.reviewed_at) card.appendChild(el('span', '', 'Проверено: ' + formatFullDate(item.reviewed_at)));
+        if (item.status === 'rejected' && item.reject_reason) {
+          const reason = el('div', 'brigade-reason');
+          reason.appendChild(el('strong', '', 'Причина отклонения'));
+          reason.appendChild(el('span', '', item.reject_reason));
+          card.appendChild(reason);
+        }
         sheet.appendChild(card);
+        const rejectBox = el('div', 'brigade-reject-box hidden');
+        const rejectLabel = el('label', '', 'Причина отклонения');
+        rejectLabel.htmlFor = 'brigadeRejectReason';
+        rejectBox.appendChild(rejectLabel);
+        const rejectInput = el('textarea', 'brigade-reject-input');
+        rejectInput.id = 'brigadeRejectReason';
+        rejectInput.maxLength = 500;
+        rejectInput.rows = 3;
+        rejectInput.placeholder = 'Что нужно исправить — это увидит студент';
+        rejectBox.appendChild(rejectInput);
+        rejectBox.appendChild(el('span', 'brigade-reject-hint', 'Необязательно. Если указать, студент увидит причину в разделе «Студенческие отряды».'));
+        sheet.appendChild(rejectBox);
         const actions = el('div', 'sheet-actions');
-        async function review(action, btn) {
+        async function review(action, btn, reason) {
           setLoading(btn, true);
+          const options = { method: 'POST' };
+          if (action === 'reject') {
+            options.headers = { 'Content-Type': 'application/json' };
+            options.body = JSON.stringify({ reason: reason || '' });
+          }
           try {
-            await apiJson('/api/admin/brigades/' + item.id + '/' + action, { method: 'POST' });
+            await apiJson('/api/admin/brigades/' + item.id + '/' + action, options);
             if (!alive.value) return;
             closeSheet(sheet);
             haptic('success');
@@ -5331,6 +5360,7 @@
             showToast(err.message || 'Не удалось сохранить', true);
           }
         }
+        let rejectBtn = null;
         if (item.status !== 'approved') {
           const approveBtn = el('button', 'btn btn-primary', 'Подтвердить');
           approveBtn.type = 'button';
@@ -5339,11 +5369,27 @@
           actions.appendChild(approveBtn);
         }
         if (item.status !== 'rejected') {
-          const rejectBtn = el('button', 'btn btn-danger', 'Отклонить');
+          rejectBtn = el('button', 'btn btn-danger', 'Отклонить');
           rejectBtn.type = 'button';
           rejectBtn.id = 'brigadeReject';
-          rejectBtn.addEventListener('click', () => review('reject', rejectBtn));
+          rejectBtn.addEventListener('click', () => {
+            rejectBox.classList.remove('hidden');
+            if (rejectBtn) rejectBtn.classList.add('hidden');
+            try { rejectInput.focus(); } catch (err) {}
+          });
           actions.appendChild(rejectBtn);
+          const confirmRejectBtn = el('button', 'btn btn-danger', 'Подтвердить отклонение');
+          confirmRejectBtn.type = 'button';
+          confirmRejectBtn.id = 'brigadeRejectConfirm';
+          confirmRejectBtn.addEventListener('click', () => review('reject', confirmRejectBtn, rejectInput.value.trim()));
+          rejectBox.appendChild(confirmRejectBtn);
+          const cancelRejectBtn = el('button', 'btn btn-secondary', 'Отмена');
+          cancelRejectBtn.type = 'button';
+          cancelRejectBtn.addEventListener('click', () => {
+            rejectBox.classList.add('hidden');
+            if (rejectBtn) rejectBtn.classList.remove('hidden');
+          });
+          rejectBox.appendChild(cancelRejectBtn);
         }
         const closeBtn = el('button', 'btn btn-secondary', 'Закрыть');
         closeBtn.type = 'button';
@@ -5385,6 +5431,12 @@
             node.appendChild(el('span', '', item.direction_label + ' · ' + item.brigade_name));
             node.appendChild(el('span', '', item.workplace + ' · ' + item.position));
             node.appendChild(el('span', '', formatBirthDate(item.started_on) + ' — ' + formatBirthDate(item.ended_on) + ' · ' + item.days + ' дн.'));
+            if (item.status === 'rejected' && item.reject_reason) {
+              const reason = el('div', 'brigade-reason');
+              reason.appendChild(el('strong', '', 'Причина отклонения'));
+              reason.appendChild(el('span', '', item.reject_reason));
+              node.appendChild(reason);
+            }
             const actions = el('div', 'row-actions');
             const openBtn = el('button', 'btn btn-sm btn-secondary', 'Открыть форму');
             openBtn.type = 'button';

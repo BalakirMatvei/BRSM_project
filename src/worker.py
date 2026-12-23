@@ -1154,7 +1154,7 @@ def _brigades_payload(tg_id):
     res = run_sync(
         db.prepare(
             'SELECT id, direction, brigade_name, workplace, position, started_on, ended_on, days, created_at, '
-            'status, reviewed_at '
+            'status, reviewed_at, reject_reason '
             'FROM student_brigades WHERE tg_id = ? ORDER BY started_on DESC, id DESC'
         )
         .bind(tg_id)
@@ -1207,6 +1207,7 @@ def _brigades_payload(tg_id):
             'completed': bool(ended is not None and ended <= today),
             'created_at': getattr(row, 'created_at', None),
             'reviewed_at': getattr(row, 'reviewed_at', None),
+            'reject_reason': (getattr(row, 'reject_reason', '') or '') if status == 'rejected' else '',
         })
     names_res = run_sync(
         db.prepare(
@@ -1486,6 +1487,7 @@ def _brigade_admin_item(row):
         'status': status,
         'created_at': getattr(row, 'created_at', None),
         'reviewed_at': getattr(row, 'reviewed_at', None),
+        'reject_reason': (getattr(row, 'reject_reason', '') or '') if status == 'rejected' else '',
         'full_name': getattr(row, 'full_name', '') or '',
         'group_name': getattr(row, 'group_name', '') or '',
         'course': int(course) if course is not None else None,
@@ -1506,7 +1508,7 @@ def admin_brigades_list():
     res = run_sync(
         db.prepare(
             'SELECT b.id, b.tg_id, b.direction, b.brigade_name, b.workplace, b.position, b.started_on, '
-            'b.ended_on, b.days, b.status, b.created_at, b.reviewed_at, '
+            'b.ended_on, b.days, b.status, b.created_at, b.reviewed_at, b.reject_reason, '
             'p.full_name, p.group_name, p.course, p.faculty, p.brsm_ticket '
             'FROM student_brigades b LEFT JOIN profiles p ON p.tg_id = b.tg_id '
             "WHERE (? = 'all' OR b.status = ?) "
@@ -1537,6 +1539,18 @@ def _review_brigade(brigade_id, new_status, audit_action):
     actor, err = _admin_required()
     if err is not None:
         return err
+    reject_reason = None
+    if new_status == 'rejected':
+        raw = request.get_json(silent=True)
+        if raw is not None:
+            if not isinstance(raw, dict):
+                return jsonify({'ok': False, 'error': 'Некорректные данные'}), 400
+            value = raw.get('reason')
+            if value is not None and not isinstance(value, str):
+                return jsonify({'ok': False, 'error': 'Некорректные данные'}), 400
+            reject_reason = _clean(value or '')
+            if len(reject_reason) > 500:
+                return jsonify({'ok': False, 'error': 'Причина слишком длинная (до 500 символов)'}), 400
     db = _db()
     row = run_sync(
         db.prepare('SELECT id, tg_id FROM student_brigades WHERE id = ?').bind(brigade_id).first()
@@ -1546,9 +1560,9 @@ def _review_brigade(brigade_id, new_status, audit_action):
     now_iso = _iso_utc(_now_utc())
     run_sync(
         db.prepare(
-            'UPDATE student_brigades SET status = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?'
+            'UPDATE student_brigades SET status = ?, reviewed_by = ?, reviewed_at = ?, reject_reason = ? WHERE id = ?'
         )
-        .bind(new_status, actor, now_iso, brigade_id)
+        .bind(new_status, actor, now_iso, reject_reason if new_status == 'rejected' else None, brigade_id)
         .run()
     )
     _audit(actor, audit_action, 'brigade', brigade_id)
@@ -1557,7 +1571,10 @@ def _review_brigade(brigade_id, new_status, audit_action):
             _sync_achievements(int(getattr(row, 'tg_id', 0) or 0), notify=True)
         except Exception as exc:
             _log.warning('Brigade achievements sync failed: %s', type(exc).__name__)
-    return jsonify({'ok': True, 'id': brigade_id, 'status': new_status})
+    payload = {'ok': True, 'id': brigade_id, 'status': new_status}
+    if new_status == 'rejected':
+        payload['reject_reason'] = reject_reason or ''
+    return jsonify(payload)
 
 
 @app.post('/api/admin/brigades/<int:brigade_id>/approve')
