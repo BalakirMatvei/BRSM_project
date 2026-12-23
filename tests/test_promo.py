@@ -19,9 +19,11 @@ class PromoApiTest(unittest.TestCase):
         self.headers_a = {'Authorization': 'tma ' + base.init_data_for(base.USER_A)}
         self.headers_b = {'Authorization': 'tma ' + base.init_data_for(base.USER_B)}
         self.headers_admin = {'Authorization': 'tma ' + base.init_data_for(base.ADMIN_ID)}
-        self.db.conn.execute('INSERT INTO admins (tg_id) VALUES (?)', (base.ADMIN_ID,))
         self.insert_profile(base.USER_A, 'Иванов Иван Иванович', 'user_a')
         self.insert_profile(base.USER_B, 'Петров Пётр Петрович', 'user_b')
+        self.insert_profile(base.ADMIN_ID, 'Администратор Тест', 'admin_promo')
+        self.db.conn.execute("UPDATE profiles SET role = 'admin' WHERE tg_id = ?", (base.ADMIN_ID,))
+        self.db.conn.commit()
         self._orig_now = worker._now_utc
 
     def tearDown(self):

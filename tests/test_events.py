@@ -140,7 +140,11 @@ class EventsApiTest(unittest.TestCase):
         self.headers_a = {'Authorization': 'tma ' + init_data_for(USER_A)}
         self.headers_b = {'Authorization': 'tma ' + init_data_for(USER_B)}
         self.headers_admin = {'Authorization': 'tma ' + init_data_for(ADMIN_ID)}
-        self.db.conn.execute('INSERT INTO admins (tg_id) VALUES (?)', (ADMIN_ID,))
+        self.db.conn.execute(
+            "INSERT INTO profiles (tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, login, password_hash, role) "
+            "VALUES (?, 'Администратор Тест', 1, 'Инженерный', 'ИИ-11', '900010', '375291234567', 'admin_test', 'hash', 'admin')",
+            (ADMIN_ID,),
+        )
         self.db.conn.commit()
 
     def tearDown(self):

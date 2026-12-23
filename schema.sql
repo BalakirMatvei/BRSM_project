@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS profiles (
     birth_date TEXT,
     login TEXT,
     password_hash TEXT,
+    role TEXT NOT NULL DEFAULT 'student' CHECK (role IN ('student', 'organizer', 'admin')),
     can_notify INTEGER NOT NULL DEFAULT 0,
     notify_blocked INTEGER NOT NULL DEFAULT 0,
     consent_at TEXT,

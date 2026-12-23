@@ -16,16 +16,16 @@ DELETE FROM login_attempts;
 DELETE FROM admins;
 DELETE FROM profiles;
 
-INSERT INTO admins (tg_id, role) VALUES (900002, 'organizer');
-INSERT INTO admins (tg_id, role) VALUES (900008, 'organizer');
 INSERT INTO user_roles (tg_id, role, granted_by, granted_at) VALUES (900008, 'organizer', 900002, '2026-12-01T10:00:00Z');
 
-INSERT INTO profiles (tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, login, password_hash, can_notify, consent_at)
-VALUES (900001, 'Иванов Иван Иванович', 2, 'Математики и информатики', 'СДП-ИИ-261', '734991', '375291234567', 'ivanov.i', NULL, 1, '2026-12-01T10:00:00Z');
-INSERT INTO profiles (tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, login, password_hash, can_notify, consent_at)
-VALUES (900002, 'Петрова Мария Сергеевна', 3, 'Педагогический', 'ФК-21', '735002', '375331112233', 'petrova.m', NULL, 1, '2026-12-01T10:00:00Z');
-INSERT INTO profiles (tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, login, password_hash, can_notify, consent_at)
-VALUES (900006, 'Смирнова Анна Дмитриевна', 1, 'Филологический', 'РФ-11', '735006', '375291112244', 'smirnova.a', NULL, 1, '2026-12-01T10:00:00Z');
+INSERT INTO profiles (tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, login, password_hash, can_notify, consent_at, role)
+VALUES (900001, 'Иванов Иван Иванович', 2, 'Математики и информатики', 'СДП-ИИ-261', '734991', '375291234567', 'ivanov.i', NULL, 1, '2026-12-01T10:00:00Z', 'student');
+INSERT INTO profiles (tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, login, password_hash, can_notify, consent_at, role)
+VALUES (900002, 'Петрова Мария Сергеевна', 3, 'Педагогический', 'ФК-21', '735002', '375331112233', 'petrova.m', NULL, 1, '2026-12-01T10:00:00Z', 'admin');
+INSERT INTO profiles (tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, login, password_hash, can_notify, consent_at, role)
+VALUES (900006, 'Смирнова Анна Дмитриевна', 1, 'Филологический', 'РФ-11', '735006', '375291112244', 'smirnova.a', NULL, 1, '2026-12-01T10:00:00Z', 'student');
+INSERT INTO profiles (tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, login, password_hash, can_notify, consent_at, role)
+VALUES (900008, 'Организатор Второй', 3, 'Инженерный', 'ИИ-31', '735008', '375291112255', 'org.second', NULL, 1, '2026-12-01T10:00:00Z', 'organizer');
 
 INSERT INTO activity_stats (tg_id, attended, streak, volunteer, invited, featured)
 VALUES (900001, 7, 3, 3, 1, NULL);

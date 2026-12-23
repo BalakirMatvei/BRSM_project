@@ -34,7 +34,11 @@ class SecurityApiTest(unittest.TestCase):
         self.headers_a = {'X-Init-Data': signed_init_data(base.USER_A)}
         self.headers_b = {'X-Init-Data': signed_init_data(base.USER_B)}
         self.headers_admin = {'X-Init-Data': signed_init_data(base.ADMIN_ID)}
-        self.db.conn.execute('INSERT INTO admins (tg_id, role) VALUES (?, ?)', (base.ADMIN_ID, 'organizer'))
+        self.db.conn.execute(
+            "INSERT INTO profiles (tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, login, password_hash, role) "
+            "VALUES (?, 'Администратор Тест', 1, 'Инженерный', 'ИИ-11', '999999', '375291234567', 'admin_sec', 'hash', 'admin')",
+            (base.ADMIN_ID,),
+        )
         self.db.conn.commit()
 
     def tearDown(self):
@@ -200,6 +204,7 @@ class SecurityApiTest(unittest.TestCase):
         for method, path, payload in forbidden:
             res = getattr(self.client, method)(path, json=payload, headers=self.headers_a)
             self.assertEqual(res.status_code, 403, path)
+        self.db.conn.execute("UPDATE profiles SET role = 'organizer' WHERE tg_id = ?", (base.USER_B,))
         self.db.conn.execute("INSERT INTO user_roles (tg_id, role, granted_by, granted_at) VALUES (?, 'organizer', ?, '2026-12-01T10:00:00Z')", (base.USER_B, base.ADMIN_ID))
         self.db.conn.commit()
         not_owner = self.client.patch(f'/api/admin/events/{event_id}', json={'title': 'Чужая правка'}, headers=self.headers_b)
@@ -209,8 +214,14 @@ class SecurityApiTest(unittest.TestCase):
         missing = self.client.patch('/api/admin/events/99999', json={'title': 'Нет'}, headers=self.headers_b)
         self.assertEqual(missing.status_code, 404)
         self.assertEqual(not_owner.get_json(), missing.get_json())
-        self.env.ADMIN_TG_IDS = str(base.ADMIN_ID) + ',' + str(base.USER_B + 1)
-        super_headers = {'X-Init-Data': signed_init_data(base.USER_B + 1)}
+        super_tg = base.USER_B + 1
+        self.db.conn.execute(
+            "INSERT INTO profiles (tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, login, password_hash, role) "
+            "VALUES (?, 'Супер Админ', 1, 'Инженерный', 'ИИ-11', '999998', '375291234567', 'super_admin', 'hash', 'admin')",
+            (super_tg,),
+        )
+        self.db.conn.commit()
+        super_headers = {'X-Init-Data': signed_init_data(super_tg)}
         super_patch = self.client.patch(f'/api/admin/events/{event_id}', json={'title': 'Правка админа'}, headers=super_headers)
         self.assertEqual(super_patch.status_code, 200)
         signups = self.client.get(f'/api/admin/events/{event_id}/signups', headers=self.headers_admin)

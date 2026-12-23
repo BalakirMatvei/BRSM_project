@@ -698,8 +698,8 @@ def save_profile():
             _db()
             .prepare(
                 """
-                INSERT INTO profiles (tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, birth_date, login, password_hash, can_notify, consent_at, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO profiles (tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, birth_date, login, password_hash, can_notify, consent_at, created_at, role)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'student')
                 ON CONFLICT(tg_id) DO UPDATE SET
                     full_name = excluded.full_name,
                     course = excluded.course,
@@ -774,42 +774,30 @@ def _promo_day_expires(day_str):
     return (start + timedelta(days=1)).astimezone(timezone.utc)
 
 
-def _admin_ids():
-    raw = str(getattr(_env(), 'ADMIN_TG_IDS', '') or '')
-    ids = set()
-    for part in raw.split(','):
-        part = part.strip()
-        if part and (part.lstrip('-').isdigit()):
-            ids.add(int(part))
-    return ids
+PROFILE_ROLES = ('student', 'organizer', 'admin')
+
+
+def _profile_role(tg_id):
+    row = run_sync(_db().prepare('SELECT role FROM profiles WHERE tg_id = ?').bind(int(tg_id)).first())
+    role = str(getattr(row, 'role', '') or 'student') if row is not None else 'student'
+    return role if role in PROFILE_ROLES else 'student'
 
 
 def _is_admin(tg_id):
-    uid = int(tg_id)
-    if uid in _admin_ids():
-        return True
-    row = run_sync(
-        _db().prepare("SELECT 1 AS ok FROM admins WHERE tg_id = ? AND role IN ('admin', 'superadmin')").bind(uid).first()
-    )
-    return row is not None
+    return _profile_role(tg_id) == 'admin'
 
 
 def _is_organizer(tg_id):
-    if _is_admin(tg_id):
-        return True
-    row = run_sync(
-        _db().prepare("SELECT 1 AS ok FROM user_roles WHERE tg_id = ? AND role = 'organizer'").bind(tg_id).first()
-    )
-    return row is not None
+    return _profile_role(tg_id) in ('organizer', 'admin')
 
 
 def _roles_for(tg_id):
-    roles = []
-    if _is_admin(tg_id):
-        roles.extend(['admin', 'organizer'])
-    elif _is_organizer(tg_id):
-        roles.append('organizer')
-    return roles
+    role = _profile_role(tg_id)
+    if role == 'admin':
+        return ['admin', 'organizer']
+    if role == 'organizer':
+        return ['organizer']
+    return []
 
 
 def _fetch_event(event_id, tg_id):
@@ -2974,9 +2962,9 @@ def admin_organizers():
     res = run_sync(
         _db()
         .prepare(
-            'SELECT r.tg_id, r.granted_by, r.granted_at, p.full_name, p.group_name, p.course, p.phone '
-            'FROM user_roles r LEFT JOIN profiles p ON p.tg_id = r.tg_id '
-            "WHERE r.role = 'organizer' ORDER BY r.granted_at DESC"
+            'SELECT p.tg_id, r.granted_by, r.granted_at, p.full_name, p.group_name, p.course, p.phone '
+            'FROM profiles p LEFT JOIN user_roles r ON r.tg_id = p.tg_id '
+            "WHERE p.role = 'organizer' ORDER BY COALESCE(r.granted_at, '') DESC, p.full_name ASC"
         )
         .all()
     )
@@ -3016,6 +3004,9 @@ def admin_grant_organizer():
         return jsonify({'ok': False, 'error': 'Пользователь не найден'}), 404
     now_iso = _iso_utc(_now_utc())
     run_sync(
+        db.prepare("UPDATE profiles SET role = 'organizer' WHERE tg_id = ? AND role != 'admin'").bind(target).run()
+    )
+    run_sync(
         db.prepare(
             "INSERT INTO user_roles (tg_id, role, granted_by, granted_at) VALUES (?, 'organizer', ?, ?) "
             "ON CONFLICT(tg_id) DO UPDATE SET role = 'organizer', granted_by = excluded.granted_by, granted_at = excluded.granted_at"
@@ -3036,9 +3027,12 @@ def admin_revoke_organizer(user_id):
     if _is_admin(user_id):
         return jsonify({'ok': False, 'error': 'Нельзя снять права организатора с администратора'}), 400
     db = _db()
-    row = run_sync(db.prepare('SELECT 1 AS ok FROM user_roles WHERE tg_id = ?').bind(user_id).first())
+    row = run_sync(
+        db.prepare("SELECT 1 AS ok FROM profiles WHERE tg_id = ? AND role = 'organizer'").bind(user_id).first()
+    )
     if row is None:
         return jsonify({'ok': False, 'error': 'Организатор не найден'}), 404
+    run_sync(db.prepare("UPDATE profiles SET role = 'student' WHERE tg_id = ?").bind(user_id).run())
     run_sync(db.prepare('DELETE FROM user_roles WHERE tg_id = ?').bind(user_id).run())
     _audit(actor, 'role.revoke', 'user', user_id)
     _bot_clear_role_commands(user_id)

@@ -95,11 +95,11 @@ class BotTest(unittest.TestCase):
         ) = self.originals
         self.db.conn.close()
 
-    def insert_profile(self, tg_id, full_name='Иванов Иван Иванович', ticket='123456', can_notify=1, notify_blocked=0):
+    def insert_profile(self, tg_id, full_name='Иванов Иван Иванович', ticket='123456', can_notify=1, notify_blocked=0, role='student'):
         self.db.conn.execute(
-            'INSERT INTO profiles (tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, login, password_hash, can_notify, notify_blocked, consent_at) '
-            "VALUES (?, ?, 2, 'Инженерный', 'ИИ-21', ?, '375291234567', ?, 'hash', ?, ?, '2026-12-01T10:00:00Z')",
-            (tg_id, full_name, ticket, 'user' + str(tg_id), can_notify, notify_blocked),
+            'INSERT INTO profiles (tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, login, password_hash, can_notify, notify_blocked, consent_at, role) '
+            "VALUES (?, ?, 2, 'Инженерный', 'ИИ-21', ?, '375291234567', ?, 'hash', ?, ?, '2026-12-01T10:00:00Z', ?)",
+            (tg_id, full_name, ticket, 'user' + str(tg_id), can_notify, notify_blocked, role),
         )
         self.db.conn.commit()
 
@@ -364,7 +364,7 @@ class BotTest(unittest.TestCase):
     def test_organizer_and_admin_commands_and_scopes(self):
         self.insert_profile(USER_A, ticket='123451')
         self.insert_profile(USER_B, ticket='123452')
-        self.insert_profile(ADMIN_ID, ticket='123453')
+        self.insert_profile(ADMIN_ID, ticket='123453', role='admin')
         headers = {'X-Init-Data': base.init_data_for(ADMIN_ID), 'CF-Connecting-IP': '203.0.113.13'}
         grant = self.client.post('/api/admin/organizers', json={'tg_id': USER_A}, headers=headers)
         self.assertEqual(grant.status_code, 200)
@@ -397,7 +397,7 @@ class BotTest(unittest.TestCase):
         self.assertTrue(any(call['method'] == 'deleteMyCommands' and call['payload'].get('scope', {}).get('chat_id') == USER_A for call in self.api_calls))
 
     def test_admin_start_sets_admin_and_scan_commands(self):
-        self.insert_profile(ADMIN_ID, ticket='123453')
+        self.insert_profile(ADMIN_ID, ticket='123453', role='admin')
         self.post_update(self.message_update(ADMIN_ID, '/start'))
         scoped = [call for call in self.api_calls if call['method'] == 'setMyCommands' and call['payload'].get('scope', {}).get('chat_id') == ADMIN_ID]
         self.assertTrue(scoped)

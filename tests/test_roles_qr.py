@@ -29,6 +29,8 @@ class RolesQrTest(unittest.TestCase):
         self.now = base.datetime.now(base.timezone.utc).replace(microsecond=0)
         self.db.conn.execute("INSERT INTO user_roles (tg_id, role, granted_by, granted_at) VALUES (900008, 'organizer', ?, '2026-12-01T10:00:00Z')", (base.ADMIN_ID,))
         self.db.conn.commit()
+        self.add_profile(base.ADMIN_ID, 'Администратор Тест', '800001', 'admin_roles', role='admin')
+        self.add_profile(900008, 'Организатор Тест', '800008', 'org_roles', role='organizer')
         self.add_profile(base.USER_A, 'Иванов Иван', '111111', 'ivanov.i')
         self.add_profile(base.USER_B, 'Петров Пётр', '222222', 'petrov.p')
         self.event_id = self.add_event('Активное событие', -30, 120, 900008, 'volunteer')
@@ -38,11 +40,11 @@ class RolesQrTest(unittest.TestCase):
     def tearDown(self):
         self.db.conn.close()
 
-    def add_profile(self, tg_id, name, ticket, login, can_notify=1):
+    def add_profile(self, tg_id, name, ticket, login, can_notify=1, role='student'):
         self.db.conn.execute(
-            'INSERT INTO profiles (tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, login, password_hash, can_notify, consent_at, created_at) '
-            'VALUES (?, ?, 2, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            (tg_id, name, 'Инженерный', 'ИИ-21', ticket, '375291234567', login, 'hash', can_notify, base.iso(self.now), base.iso(self.now)),
+            'INSERT INTO profiles (tg_id, full_name, course, faculty, group_name, brsm_ticket, phone, login, password_hash, can_notify, consent_at, created_at, role) '
+            'VALUES (?, ?, 2, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            (tg_id, name, 'Инженерный', 'ИИ-21', ticket, '375291234567', login, 'hash', can_notify, base.iso(self.now), base.iso(self.now), role),
         )
         self.db.conn.commit()
 
@@ -109,7 +111,8 @@ class RolesQrTest(unittest.TestCase):
         self.assertIn('role.grant', actions)
         self.assertIn('role.revoke', actions)
         self.env.ADMIN_TG_IDS = '777777'
-        self.assertEqual(self.client.get('/api/me', headers=self.h_admin).get_json()['roles'], [])
+        self.assertEqual(self.client.get('/api/me', headers=self.h_admin).get_json()['roles'], ['admin', 'organizer'])
+        self.assertEqual(self.client.get('/api/me', headers=self.h_student).get_json()['roles'], [])
 
     def test_new_user_not_admin_and_organizer_granted_only_by_admin(self):
         new_tg = 900010
@@ -482,7 +485,7 @@ class RolesQrTest(unittest.TestCase):
         detail = self.client.get(f'/api/admin/users/{base.USER_A}', headers=self.h_admin).get_json()
         self.assertEqual(detail['user']['profile']['phone'], '375291234567')
         stats = self.client.get('/api/admin/stats', headers=self.h_admin).get_json()
-        self.assertEqual(stats['registered_students'], 2)
+        self.assertEqual(stats['registered_students'], 4)
         self.assertTrue(stats['faculties'])
         sent = []
         original_doc = worker._send_telegram_document
