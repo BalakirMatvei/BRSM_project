@@ -1257,6 +1257,11 @@ def _brigades_payload(tg_id):
     }
 
 
+def _attendance_points_reason(event_title):
+    title = _clean(event_title)
+    return ('За посещение мероприятия ' + title).strip()[:200]
+
+
 def _short_student_name(full_name):
     parts = _clean(full_name).split()
     if len(parts) >= 2:
@@ -2465,15 +2470,30 @@ def organizer_checkin():
         .bind(event_id, student_tg)
         .first()
     )
+    saved_checked_at = getattr(saved, 'checked_at', checked_at) if saved is not None else checked_at
+    points_awarded = 0
+    if saved is not None and saved_checked_at == checked_at:
+        reason = _attendance_points_reason(event.get('title'))
+        run_sync(
+            db.prepare(
+                'INSERT INTO activity_points (tg_id, points, reason, awarded_by, created_at) '
+                'SELECT ?, 1, ?, ?, ? WHERE EXISTS ('
+                'SELECT 1 FROM attendance WHERE event_id = ? AND tg_id = ? AND checked_at = ?)'
+            )
+            .bind(student_tg, reason, actor, checked_at, event_id, student_tg, checked_at)
+            .run()
+        )
+        points_awarded = 1
     _audit(actor, 'attendance.checkin', 'event', f'{event_id}:{student_tg}')
     new_codes = _sync_achievements(student_tg, notify=True)
     return jsonify({
         'ok': True,
         'status': 'checked_in',
         'method': getattr(saved, 'method', method) if saved is not None else method,
-        'checked_at': getattr(saved, 'checked_at', checked_at) if saved is not None else checked_at,
+        'checked_at': saved_checked_at,
         'student': student,
         'new_achievements': new_codes,
+        'points_awarded': points_awarded,
     })
 
 
@@ -2504,7 +2524,19 @@ def organizer_checkin_undo():
         checked_dt = _parse_utc(getattr(row, 'checked_at', ''))
         if checked_dt is None or _now_utc() - checked_dt > timedelta(minutes=10):
             return jsonify({'ok': False, 'error': 'Отменить отметку можно в течение 10 минут', 'code': 'undo_expired'}), 409
+    event_row = run_sync(db.prepare('SELECT title FROM events WHERE id = ?').bind(event_id).first())
+    reason = _attendance_points_reason(getattr(event_row, 'title', '') if event_row is not None else '')
+    checked_at = getattr(row, 'checked_at', '') or ''
     run_sync(db.prepare('DELETE FROM attendance WHERE event_id = ? AND tg_id = ?').bind(event_id, tg_id).run())
+    run_sync(
+        db.prepare(
+            'DELETE FROM activity_points WHERE id = ('
+            'SELECT id FROM activity_points WHERE tg_id = ? AND reason = ? AND created_at = ? '
+            'ORDER BY id DESC LIMIT 1)'
+        )
+        .bind(tg_id, reason, checked_at)
+        .run()
+    )
     _audit(actor, 'attendance.undo', 'event', f'{event_id}:{tg_id}')
     return jsonify({'ok': True})
 

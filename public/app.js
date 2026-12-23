@@ -4354,7 +4354,9 @@
           addRecent(data);
           loadAttendance();
           hapticResult('success');
-          showResult('ok', 'Отмечен', [studentLine(data.student), 'Способ: ' + (data.method === 'walk_in' ? 'без записи' : (data.method === 'manual' ? 'вручную' : 'QR'))], []);
+          const okLines = [studentLine(data.student), 'Способ: ' + (data.method === 'walk_in' ? 'без записи' : (data.method === 'manual' ? 'вручную' : 'QR'))];
+          if (Number(data.points_awarded) > 0) okLines.push('Начислен +1 балл активности');
+          showResult('ok', 'Отмечен', okLines, []);
         } else if (data.ok && data.status === 'already_checked') {
           hapticResult('warning');
           showResult('warn', 'Уже отмечен в ' + formatTime(data.checked_at), [studentLine(data.student)], []);
