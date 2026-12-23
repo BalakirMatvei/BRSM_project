@@ -1574,6 +1574,14 @@ def admin_promo_set():
     })
 
 
+@app.get('/api/promo')
+def promo_status():
+    tg_id, err = _auth_required()
+    if err is not None:
+        return err
+    return jsonify({'ok': True, 'promo': _promo_status_for(tg_id)})
+
+
 @app.post('/api/promo/redeem')
 def redeem_promo():
     tg_id, err = _auth_required()

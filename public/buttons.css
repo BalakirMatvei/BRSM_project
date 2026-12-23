@@ -583,7 +583,7 @@
   bottom: 0;
   z-index: var(--z-tabbar);
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   padding: var(--s-6) var(--s-8) calc(var(--s-6) + var(--safe-bottom));
   background: var(--tabbar-bg);
   border-top: var(--border-line);
@@ -593,7 +593,13 @@
 }
 
 .tabbar.has-scanner {
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
+}
+
+.tabbar.has-scanner .tabbar-item {
+  padding-left: var(--s-2);
+  padding-right: var(--s-2);
+  font-size: 10.5px;
 }
 
 .tabbar[hidden] {

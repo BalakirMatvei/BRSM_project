@@ -3432,3 +3432,58 @@ html.theme-animating * {
 .promo-admin-form .btn {
   width: 100%;
 }
+
+.promo-card-page {
+  gap: var(--s-16);
+  padding: var(--s-20) var(--s-18);
+}
+
+.promo-page-head {
+  display: grid;
+  gap: var(--s-6);
+}
+
+.promo-pill {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  padding: var(--s-3) var(--s-10);
+  border-radius: var(--radius-pill);
+  background: var(--red-soft);
+  color: var(--link-red);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-bold);
+}
+
+.promo-page-head h2 {
+  margin: 0;
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-extrabold);
+  line-height: 1.15;
+  color: var(--ink);
+}
+
+.promo-form-stacked {
+  grid-template-columns: 1fr;
+}
+
+.promo-form-stacked input {
+  min-height: 52px;
+  text-align: center;
+  font-size: var(--font-size-base);
+  letter-spacing: 0.08em;
+}
+
+.promo-form-stacked .btn {
+  width: 100%;
+}
+
+.promo-note {
+  font-size: var(--font-size-sm);
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.promo-points-link {
+  margin-top: var(--s-14);
+}

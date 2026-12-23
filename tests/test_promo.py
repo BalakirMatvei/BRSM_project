@@ -49,6 +49,7 @@ class PromoApiTest(unittest.TestCase):
         ).fetchone()[0]
 
     def test_auth_and_admin_only(self):
+        self.assertEqual(self.client.get('/api/promo').status_code, 401)
         self.assertEqual(self.client.post('/api/promo/redeem', json={'code': 'TEST'}).status_code, 401)
         self.assertEqual(self.client.get('/api/admin/promo').status_code, 401)
         self.assertEqual(self.client.post('/api/admin/promo', json={'code': 'TEST'}).status_code, 401)
@@ -96,9 +97,12 @@ class PromoApiTest(unittest.TestCase):
 
         self.assertEqual(self.set_promo('test2026').status_code, 200)
 
-        status = self.client.get('/api/points', headers=self.headers_a).get_json()['promo']
+        status_res = self.client.get('/api/promo', headers=self.headers_a)
+        self.assertEqual(status_res.status_code, 200)
+        status = status_res.get_json()['promo']
         self.assertTrue(status['active'])
         self.assertFalse(status['redeemed'])
+        self.assertEqual(self.client.get('/api/points', headers=self.headers_a).get_json()['promo']['active'], True)
 
         wrong = self.client.post('/api/promo/redeem', json={'code': 'WRONG'}, headers=self.headers_a)
         self.assertEqual(wrong.status_code, 400)

@@ -320,6 +320,7 @@
     admin: 'Админ-панель',
     brigades: 'Студенческие отряды',
     points: 'Баллы активности',
+    promo: 'Промокод',
     app: 'Приложение'
   };
   const SUPPORT_TYPES = {
@@ -1300,7 +1301,8 @@
       '<main id="cabinetContent" class="hidden">' +
       ticketMarkup('pass') +
       '<a class="menu-card cabinet-menu" href="#/achievements"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="5"/><path d="M8.5 13.5L7 22l5-2.5L17 22l-1.5-8.5"/></svg></span><span class="menu-txt"><strong>Достижения</strong><span>Медали и прогресс активности</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>' +
-      '<a class="menu-card cabinet-menu" id="pointsCard" href="#/points"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6 5.5 6 .9-4.3 4.2 1 6L12 16.8 6.7 19.6l1-6L3.4 9.4l6-.9z"/></svg></span><span class="menu-txt"><strong>Баллы активности</strong><span>Баллы, промокод дня и рейтинг</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>' +
+      '<a class="menu-card cabinet-menu" id="promoCard" href="#/promo"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0l-7-7A2 2 0 0 1 3 12.2V5a2 2 0 0 1 2-2h7.2a2 2 0 0 1 1.4.6l7 7a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg></span><span class="menu-txt"><strong>Ввести промокод</strong><span>Промокод дня и +1 балл активности</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>' +
+      '<a class="menu-card cabinet-menu" id="pointsCard" href="#/points"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6 5.5 6 .9-4.3 4.2 1 6L12 16.8 6.7 19.6l1-6L3.4 9.4l6-.9z"/></svg></span><span class="menu-txt"><strong>Баллы активности</strong><span>Ваши баллы и рейтинг студентов</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>' +
       '<a class="menu-card cabinet-menu" id="brigadesCard" href="#/brigades"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="3"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 12h18"/></svg></span><span class="menu-txt"><strong>Студенческие отряды</strong><span>Количество отрядов и дни работы</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>' +
       '<a class="menu-card cabinet-menu support-card" id="supportCard" href="#/support"><span class="ic">' + makeSvg(ICON_CHAT).outerHTML + '</span><span class="menu-txt"><strong>Поддержка</strong><span>Ошибки, идеи и вопросы</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>' +
       '<a class="menu-card cabinet-menu admin-card hidden" id="adminCard" href="#/admin"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg></span><span class="menu-txt"><strong>Панель администратора</strong><span>Люди, роли, события и статистика</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>' +
@@ -4566,6 +4568,142 @@
     } catch (err) {}
   }
 
+  function renderPromoView(container, ctx) {
+    const alive = { value: true };
+    container.innerHTML =
+      '<header class="top"><h1>Ввести промокод</h1><p>Промокод дня и +1 балл активности</p></header>' +
+      '<div id="promoPageLoading"><div class="skel-list">' + skeletonCards(2) + '</div></div>' +
+      '<section class="state hidden" id="promoGate"><strong>Требуется вход</strong><span>Откройте приложение через Telegram или войдите по логину и паролю.</span><a class="btn btn-primary" href="#/login">Войти</a></section>' +
+      '<section class="state hidden" id="promoRegister"><strong>Сначала зарегистрируйтесь</strong><span>Чтобы получать баллы активности, заполните профиль.</span><a class="btn btn-primary" href="#/register">Зарегистрироваться</a></section>' +
+      '<section class="state hidden" id="promoPageError"><strong>Не удалось загрузить данные</strong><span>Проверьте соединение и попробуйте ещё раз.</span><div class="state-actions"><button type="button" class="btn btn-secondary" id="promoRetry">Повторить</button><a class="btn btn-secondary" id="promoSupport" href="' + supportUrl({ type: 'bug', screen: 'promo', code: 'NO_CONNECTION' }) + '">Написать в поддержку</a></div></section>' +
+      '<div id="promoPageContent" class="hidden">' +
+        '<section class="promo-card promo-card-page">' +
+          '<div class="promo-page-head">' +
+            '<span class="promo-pill">+1 балл активности</span>' +
+            '<h2>Промокод дня</h2>' +
+            '<p class="promo-status" id="promoStatus">Проверяем промокод дня…</p>' +
+          '</div>' +
+          '<form id="promoForm" class="promo-form promo-form-stacked hidden" novalidate>' +
+            '<input id="promoInput" type="text" maxlength="32" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Введите промокод" aria-label="Промокод дня">' +
+            '<button type="submit" class="btn btn-primary btn-block" id="promoApply">Получить +1 балл</button>' +
+          '</form>' +
+          '<div class="promo-note" id="promoNote">Промокод действует один день. Ввести его можно один раз — балл начисляется сразу.</div>' +
+        '</section>' +
+        '<a class="btn btn-secondary btn-block promo-points-link" href="#/points">Мои баллы и рейтинг</a>' +
+      '</div>';
+
+    const statusEl = container.querySelector('#promoStatus');
+    const form = container.querySelector('#promoForm');
+    const input = container.querySelector('#promoInput');
+    const applyBtn = container.querySelector('#promoApply');
+    const noteEl = container.querySelector('#promoNote');
+    let busy = false;
+
+    function plural(n, forms) {
+      const m = Math.abs(n) % 10;
+      const h = Math.abs(n) % 100;
+      return h > 10 && h < 20 ? forms[2] : (m === 1 ? forms[0] : (m > 1 && m < 5 ? forms[1] : forms[2]));
+    }
+
+    function renderStatus(promo) {
+      const active = !!(promo && promo.active);
+      const redeemed = !!(promo && promo.redeemed);
+      if (!active) {
+        form.classList.add('hidden');
+        noteEl.classList.add('hidden');
+        statusEl.className = 'promo-status is-muted';
+        statusEl.textContent = 'Промокод дня ещё не задан. Загляните позже.';
+        return;
+      }
+      if (redeemed) {
+        form.classList.add('hidden');
+        noteEl.classList.add('hidden');
+        statusEl.className = 'promo-status is-success';
+        statusEl.textContent = 'Промокод дня уже активирован — +1 балл активности начислен.';
+        return;
+      }
+      form.classList.remove('hidden');
+      noteEl.classList.remove('hidden');
+      statusEl.className = 'promo-status is-ready';
+      statusEl.textContent = 'Введите промокод дня, чтобы получить +1 балл активности.';
+    }
+
+    async function load() {
+      container.querySelector('#promoPageLoading').classList.remove('hidden');
+      ['promoGate', 'promoRegister', 'promoPageError', 'promoPageContent'].forEach(id => container.querySelector('#' + id).classList.add('hidden'));
+      try {
+        const data = await apiJson('/api/promo');
+        if (!alive.value) return;
+        container.querySelector('#promoPageLoading').classList.add('hidden');
+        container.querySelector('#promoPageContent').classList.remove('hidden');
+        renderStatus(data.promo);
+      } catch (err) {
+        if (!alive.value) return;
+        container.querySelector('#promoPageLoading').classList.add('hidden');
+        if (err && err.status === 401) container.querySelector('#promoGate').classList.remove('hidden');
+        else {
+          setSupportErrorLink(container, 'promoSupport', 'promo', err);
+          container.querySelector('#promoPageError').classList.remove('hidden');
+        }
+      }
+      ctx.restoreScroll();
+    }
+
+    container.querySelector('#promoRetry').addEventListener('click', load);
+
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      if (busy) return;
+      const code = input.value.trim().toUpperCase();
+      if (!code) {
+        haptic('error');
+        showToast('Введите промокод', true);
+        input.focus();
+        return;
+      }
+      busy = true;
+      setLoading(applyBtn, true);
+      try {
+        const data = await apiJson('/api/promo/redeem', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code })
+        });
+        if (!alive.value) return;
+        input.value = '';
+        haptic('success');
+        const added = Number(data.added) || 1;
+        renderStatus(data.promo || { active: true, redeemed: true });
+        showToast('Промокод принят: +' + added + ' ' + plural(added, ['балл', 'балла', 'баллов']) + ' активности');
+      } catch (err) {
+        if (!alive.value) return;
+        haptic('error');
+        showToast(err.message || 'Не удалось применить промокод', true);
+        if (err && err.data && err.data.code === 'not_registered') {
+          container.querySelector('#promoPageContent').classList.add('hidden');
+          container.querySelector('#promoRegister').classList.remove('hidden');
+        }
+        if (err && err.data && (err.data.code === 'promo_used' || err.data.code === 'promo_inactive')) {
+          try {
+            const fresh = await apiJson('/api/promo');
+            if (alive.value) renderStatus(fresh.promo);
+          } catch (e2) {}
+        }
+      } finally {
+        busy = false;
+        if (alive.value) {
+          setLoading(applyBtn, false);
+          if (!form.classList.contains('hidden')) {
+            try { input.focus(); } catch (e3) {}
+          }
+        }
+      }
+    });
+
+    load();
+    return () => { alive.value = false; };
+  }
+
   function renderPointsView(container, ctx) {
     const alive = { value: true };
     const icon = markup => makeSvg(markup).outerHTML;
@@ -4577,14 +4715,6 @@
       '<section class="state hidden" id="pointsError"><strong>Не удалось загрузить данные</strong><span>Проверьте соединение и попробуйте ещё раз.</span><div class="state-actions"><button type="button" class="btn btn-secondary" id="pointsRetry">Повторить</button><a class="btn btn-secondary" id="pointsSupport" href="' + supportUrl({ type: 'bug', screen: 'points', code: 'NO_CONNECTION' }) + '">Написать в поддержку</a></div></section>' +
       '<div id="pointsContent" class="hidden">' +
         '<section class="points-hero"><span>Ваши баллы активности</span><strong id="pointsMine">0</strong></section>' +
-        '<h2 class="section-title">Промокод дня</h2>' +
-        '<section class="promo-card" id="promoCard">' +
-          '<p class="promo-status" id="promoStatus">Проверяем промокод дня…</p>' +
-          '<form id="promoForm" class="promo-form hidden" novalidate>' +
-            '<input id="promoInput" type="text" maxlength="32" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Введите промокод" aria-label="Промокод дня">' +
-            '<button type="submit" class="btn btn-primary" id="promoApply">Применить</button>' +
-          '</form>' +
-        '</section>' +
         '<h2 class="section-title">История начислений</h2>' +
         '<div id="pointsHistory" class="points-history"></div>' +
         '<h2 class="section-title">Рейтинг</h2>' +
@@ -4615,14 +4745,9 @@
     const selectedEl = container.querySelector('#pointsSelected');
     const amountInput = container.querySelector('#pointsAmount');
     const reasonInput = container.querySelector('#pointsReason');
-    const promoForm = container.querySelector('#promoForm');
-    const promoInput = container.querySelector('#promoInput');
-    const promoApply = container.querySelector('#promoApply');
-    const promoStatus = container.querySelector('#promoStatus');
     let selectedStudent = null;
     let searchTimer = null;
     let searchSeq = 0;
-    let promoBusy = false;
 
     function plural(n, forms) {
       const m = Math.abs(n) % 10;
@@ -4735,29 +4860,8 @@
       }, 260);
     });
 
-    function renderPromo(promo) {
-      const active = !!(promo && promo.active);
-      const redeemed = !!(promo && promo.redeemed);
-      if (!active) {
-        promoForm.classList.add('hidden');
-        promoStatus.className = 'promo-status is-muted';
-        promoStatus.textContent = 'Промокод дня ещё не задан. Загляните позже.';
-        return;
-      }
-      if (redeemed) {
-        promoForm.classList.add('hidden');
-        promoStatus.className = 'promo-status is-success';
-        promoStatus.textContent = 'Промокод дня активирован — +1 балл активности уже начислен.';
-        return;
-      }
-      promoForm.classList.remove('hidden');
-      promoStatus.className = 'promo-status is-ready';
-      promoStatus.textContent = 'Введите промокод дня и получите +1 балл активности. Он действует один день, ввести его можно один раз.';
-    }
-
     function apply(data) {
       container.querySelector('#pointsMine').textContent = String(Number(data.my_points) || 0);
-      renderPromo(data.promo);
       renderHistory(data.history);
       renderRating(data.rating);
       awardWrap.classList.toggle('hidden', !data.can_award);
@@ -4797,45 +4901,6 @@
     }
 
     container.querySelector('#pointsRetry').addEventListener('click', load);
-
-    promoForm.addEventListener('submit', async e => {
-      e.preventDefault();
-      if (promoBusy) return;
-      const code = promoInput.value.trim().toUpperCase();
-      if (!code) {
-        haptic('error');
-        showToast('Введите промокод', true);
-        promoInput.focus();
-        return;
-      }
-      promoBusy = true;
-      setLoading(promoApply, true);
-      try {
-        const data = await apiJson('/api/promo/redeem', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ code })
-        });
-        if (!alive.value) return;
-        promoInput.value = '';
-        haptic('success');
-        const added = Number(data.added) || 1;
-        if (data.promo) renderPromo(data.promo);
-        if (typeof data.total === 'number') container.querySelector('#pointsMine').textContent = String(data.total);
-        showToast('Промокод принят: +' + added + ' ' + plural(added, ['балл', 'балла', 'баллов']) + ' активности');
-        await refreshPoints(true);
-      } catch (err) {
-        if (!alive.value) return;
-        haptic('error');
-        showToast(err.message || 'Не удалось применить промокод', true);
-        if (err && err.data && (err.data.code === 'promo_used' || err.data.code === 'promo_inactive' || err.data.code === 'not_registered')) {
-          await refreshPoints(true);
-        }
-      } finally {
-        promoBusy = false;
-        if (alive.value) setLoading(promoApply, false);
-      }
-    });
 
     form.addEventListener('submit', async e => {
       e.preventDefault();
@@ -5798,7 +5863,7 @@
 
   function currentRoute() {
     const hash = location.hash || '';
-    const match = hash.match(/^#\/(cabinet|events|achievements|brigades|points|register|login|qr|scanner|admin|support)(?:\/([^?]*))?(?:\?([^#]*))?$/);
+    const match = hash.match(/^#\/(cabinet|events|achievements|brigades|promo|points|register|login|qr|scanner|admin|support)(?:\/([^?]*))?(?:\?([^#]*))?$/);
     if (!match) return { name: 'events', params: {}, raw: '#/events' };
     const rest = (match[2] || '').replace(/\/$/, '');
     const params = {};
@@ -5825,7 +5890,7 @@
     const scannerTab = tabbar.querySelector('[data-tab="scanner"]');
     if (scannerTab) scannerTab.hidden = !canOrganize;
     tabbar.classList.toggle('has-scanner', canOrganize);
-    const isTab = route.name === 'cabinet' || route.name === 'events' || route.name === 'achievements' || (route.name === 'scanner' && canOrganize);
+    const isTab = route.name === 'cabinet' || route.name === 'events' || route.name === 'achievements' || route.name === 'promo' || (route.name === 'scanner' && canOrganize);
     tabbar.hidden = !isTab;
     tabbar.querySelectorAll('.tabbar-item').forEach(item => {
       const active = isTab && item.dataset.tab === route.name;
@@ -5879,6 +5944,7 @@
       if (route.name === 'cabinet') currentCleanup = renderCabinetView(viewEl, ctx);
       else if (route.name === 'achievements') currentCleanup = renderAchievementsView(viewEl, ctx);
       else if (route.name === 'brigades') currentCleanup = renderBrigadesView(viewEl, ctx);
+      else if (route.name === 'promo') currentCleanup = renderPromoView(viewEl, ctx);
       else if (route.name === 'points') currentCleanup = renderPointsView(viewEl, ctx);
       else if (route.name === 'register') currentCleanup = renderRegisterView(viewEl, ctx);
       else if (route.name === 'login') currentCleanup = renderLoginView(viewEl, ctx);
@@ -5957,6 +6023,7 @@
     ticket: '#/qr',
     events: '#/events',
     achievements: '#/achievements',
+    promo: '#/promo',
     support: '#/support',
     register: '#/register',
     scanner: '#/scanner',
