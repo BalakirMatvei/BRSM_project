@@ -638,8 +638,8 @@ def save_profile():
         return jsonify({'ok': False, 'error': 'Заполните все поля'}), 400
     if data.get('consent') is not True:
         return jsonify({'ok': False, 'error': 'Необходимо согласие на обработку персональных данных'}), 400
-    if not values['course'].isdigit() or not 1 <= int(values['course']) <= 4:
-        return jsonify({'ok': False, 'error': 'Курс должен быть от 1 до 4'}), 400
+    if not values['course'].isdigit() or not 1 <= int(values['course']) <= 5:
+        return jsonify({'ok': False, 'error': 'Курс должен быть от 1 до 5'}), 400
     if len(values['full_name'].split()) < 2:
         return jsonify({'ok': False, 'error': 'Введите фамилию и имя'}), 400
     if values['faculty'] not in FACULTIES:

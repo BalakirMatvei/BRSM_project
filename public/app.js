@@ -1969,7 +1969,7 @@
       '</div>' +
       '<h2 class="section-title">Учёба</h2><div class="group">' +
       '<div class="cell" data-field="course"><span class="ic">' + icon(ICON_CALENDAR) + '</span><div class="body"><label>Курс</label><div class="course segmented" id="course" role="group" aria-label="Курс"><span class="thumb"></span>' +
-      '<button type="button" data-v="1" aria-pressed="false">1</button><button type="button" data-v="2" aria-pressed="false">2</button><button type="button" data-v="3" aria-pressed="false">3</button><button type="button" data-v="4" aria-pressed="false">4</button></div><div class="error"></div></div></div>' +
+      '<button type="button" data-v="1" aria-pressed="false">1</button><button type="button" data-v="2" aria-pressed="false">2</button><button type="button" data-v="3" aria-pressed="false">3</button><button type="button" data-v="4" aria-pressed="false">4</button><button type="button" data-v="5" aria-pressed="false">5</button></div><div class="error"></div></div></div>' +
       '<div class="cell" data-field="faculty"><span class="ic">' + icon(ICON_STUDY) + '</span><div class="body"><label for="faculty">Факультет</label><select id="faculty" name="faculty" class="is-empty"><option value="" disabled selected hidden>Выберите факультет</option>' + options + '</select><div class="error"></div></div></div>' +
       '<div class="cell" data-field="group_name"><span class="ic">' + icon(ICON_GROUP) + '</span><div class="body"><label for="group_name">Группа</label><input id="group_name" name="group_name" autocomplete="off" placeholder="СДП-ИИ-261"><div class="error"></div></div></div>' +
       '</div>' +
@@ -2273,7 +2273,7 @@
             form.faculty.classList.remove('is-empty');
           }
         }
-        if (d.course && /^[1-4]$/.test(String(d.course))) setCourse(String(d.course));
+        if (d.course && /^[1-5]$/.test(String(d.course))) setCourse(String(d.course));
         if (d.consent) form.consent.checked = true;
         autosizeAll();
         renderPass();

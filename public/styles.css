@@ -1655,7 +1655,7 @@ body.auth-screen .toast {
 }
 
 .segmented.course {
-  --seg-count: 4;
+  --seg-count: 5;
 }
 
 .events-list {
