@@ -4812,12 +4812,12 @@
             '<div class="cell"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="3"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 12h18"/></svg></span><div class="body"><label for="brigDirection">Направление отряда</label><select id="brigDirection" class="is-empty"><option value="" disabled selected hidden>Выберите направление</option>' + directionOptions + '</select></div></div>' +
             '<div class="cell"><span class="ic">' + icon(ICON_USERS) + '</span><div class="body"><label for="brigName">Название отряда</label><input id="brigName" name="brigade_name" maxlength="100" autocomplete="off" placeholder="Например, «Заря»"><button type="button" class="brig-name-pick hidden" id="brigNamePick">Выбрать из списка</button></div></div>' +
             '<div class="cell"><span class="ic">' + icon(ICON_PIN) + '</span><div class="body"><label for="brigWorkplace">Место работы</label><input id="brigWorkplace" name="workplace" maxlength="120" autocomplete="off" placeholder="Организация или объект"></div></div>' +
-            '<div class="cell"><span class="ic">' + icon(ICON_PERSON) + '</span><div class="body"><label for="brigPosition">Должность</label><input id="brigPosition" name="position" maxlength="100" autocomplete="off" placeholder="Кем работали"></div></div>' +
+            '<div class="cell"><span class="ic">' + icon(ICON_PERSON) + '</span><div class="body"><label for="brigPosition">Вид работы</label><input id="brigPosition" name="position" maxlength="100" autocomplete="off" placeholder="Кем работали"></div></div>' +
             '<div class="cell"><span class="ic">' + icon(ICON_CALENDAR) + '</span><div class="body"><label for="brigStarted">Начало работы</label><input id="brigStarted" name="started_on" type="date" inputmode="numeric"></div></div>' +
             '<div class="cell"><span class="ic">' + icon(ICON_CALENDAR) + '</span><div class="body"><label for="brigEnded">Окончание работы</label><input id="brigEnded" name="ended_on" type="date" inputmode="numeric"></div></div>' +
           '</div>' +
           '<p class="form-hint">Количество дней рассчитается автоматически, оба дня включаются в счёт.</p>' +
-          '<div class="brigade-submit"><button type="submit" class="btn btn-primary btn-block" id="brigSave">Добавить</button></div>' +
+          '<div class="brigade-submit"><button type="submit" class="btn btn-primary btn-block" id="brigSave">Отправить на верификацию</button></div>' +
         '</form>' +
         '<div id="brigListWrap" class="hidden">' +
           '<h2 class="section-title">Мои записи</h2>' +
@@ -4953,7 +4953,7 @@
       list.forEach((item, index) => {
         lines.push((index + 1) + '. ' + item.direction_label + ' отряд «' + item.brigade_name + '»');
         lines.push('Место работы: ' + item.workplace);
-        lines.push('Должность: ' + item.position);
+        lines.push('Вид работы: ' + item.position);
         lines.push('Период: ' + formatIsoDate(item.started_on) + ' — ' + formatIsoDate(item.ended_on) + ' (' + item.days + ' ' + plural(item.days, ['день', 'дня', 'дней']) + ')');
         lines.push('');
       });
