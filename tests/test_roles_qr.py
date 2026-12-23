@@ -111,6 +111,41 @@ class RolesQrTest(unittest.TestCase):
         self.env.ADMIN_TG_IDS = '777777'
         self.assertEqual(self.client.get('/api/me', headers=self.h_admin).get_json()['roles'], [])
 
+    def test_new_user_not_admin_and_organizer_granted_only_by_admin(self):
+        new_tg = 900010
+        headers = {'X-Init-Data': sec.signed_init_data(new_tg), 'CF-Connecting-IP': '198.51.100.200'}
+        payload = {
+            'full_name': 'Новиков Николай Николаевич',
+            'course': 1,
+            'faculty': 'Инженерный',
+            'group_name': 'ИИ-11',
+            'brsm_ticket': '333333',
+            'phone': '+375291234567',
+            'birth_date': '2007-05-10',
+            'login': 'novikov.n',
+            'password': 'password123',
+            'consent': True,
+            'is_admin': True,
+            'roles': ['admin'],
+        }
+        res = self.client.post('/api/profile', json=payload, headers=headers)
+        self.assertEqual(res.status_code, 200)
+        me = self.client.get('/api/me', headers=headers).get_json()
+        self.assertTrue(me['profile_exists'])
+        self.assertFalse(me['is_admin'])
+        self.assertEqual(me['roles'], [])
+        self.assertEqual(self.db.conn.execute('SELECT COUNT(*) FROM user_roles WHERE tg_id = ?', (new_tg,)).fetchone()[0], 0)
+        self.assertEqual(self.db.conn.execute('SELECT COUNT(*) FROM admins WHERE tg_id = ?', (new_tg,)).fetchone()[0], 0)
+        # Назначить организатора может только администратор
+        self.assertEqual(self.client.post('/api/admin/organizers', json={'tg_id': new_tg}, headers=headers).status_code, 403)
+        self.assertEqual(self.client.post('/api/admin/organizers', json={'tg_id': new_tg}, headers=self.h_org).status_code, 403)
+        self.assertEqual(self.client.get('/api/admin/users', headers=headers).status_code, 403)
+        grant = self.client.post('/api/admin/organizers', json={'tg_id': new_tg}, headers=self.h_admin)
+        self.assertEqual(grant.status_code, 200)
+        me_after = self.client.get('/api/me', headers=headers).get_json()
+        self.assertFalse(me_after['is_admin'])
+        self.assertEqual(me_after['roles'], ['organizer'])
+
     def test_checkin_flow_qr_manual_walkin_nonce_and_undo(self):
         calls = []
         original_send = worker._send_telegram_message
