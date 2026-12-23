@@ -163,7 +163,10 @@ CREATE TABLE IF NOT EXISTS student_brigades (
     started_on TEXT NOT NULL,
     ended_on TEXT NOT NULL,
     days INTEGER NOT NULL,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    reviewed_by INTEGER,
+    reviewed_at TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_student_brigades_tg_id ON student_brigades (tg_id);

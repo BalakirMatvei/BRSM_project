@@ -88,6 +88,7 @@ BRIGADE_DIRECTIONS = {
     'other': 'Другой',
 }
 MAX_BRIGADES = 20
+BRIGADE_STATUSES = ('pending', 'approved', 'rejected')
 ACHIEVEMENT_TITLES = {
     'first': 'Первый шаг',
     'five': 'Активист',
@@ -1152,7 +1153,8 @@ def _brigades_payload(tg_id):
     db = _db()
     res = run_sync(
         db.prepare(
-            'SELECT id, direction, brigade_name, workplace, position, started_on, ended_on, days, created_at '
+            'SELECT id, direction, brigade_name, workplace, position, started_on, ended_on, days, created_at, '
+            'status, reviewed_at '
             'FROM student_brigades WHERE tg_id = ? ORDER BY started_on DESC, id DESC'
         )
         .bind(tg_id)
@@ -1166,14 +1168,24 @@ def _brigades_payload(tg_id):
     items = []
     year_count = 0
     year_days = 0
+    approved_count = 0
+    approved_days = 0
     for row in rows:
         direction = str(getattr(row, 'direction', '') or '')
         started_raw = getattr(row, 'started_on', '') or ''
         ended_raw = getattr(row, 'ended_on', '') or ''
+        status = str(getattr(row, 'status', '') or 'pending')
+        if status not in BRIGADE_STATUSES:
+            status = 'pending'
+        approved = status == 'approved'
         started = _parse_brigade_date_only(started_raw)
         ended = _parse_brigade_date_only(ended_raw)
         in_year = False
-        if started is not None and ended is not None:
+        days = int(getattr(row, 'days', 0) or 0)
+        if approved:
+            approved_count += 1
+            approved_days += days
+        if approved and started is not None and ended is not None:
             overlap_start = max(started, year_start)
             overlap_end = min(ended, year_end)
             if overlap_start <= overlap_end:
@@ -1189,15 +1201,18 @@ def _brigades_payload(tg_id):
             'position': getattr(row, 'position', '') or '',
             'started_on': started_raw,
             'ended_on': ended_raw,
-            'days': int(getattr(row, 'days', 0) or 0),
+            'days': days,
+            'status': status,
             'in_year': in_year,
             'completed': bool(ended is not None and ended <= today),
             'created_at': getattr(row, 'created_at', None),
+            'reviewed_at': getattr(row, 'reviewed_at', None),
         })
     names_res = run_sync(
         db.prepare(
             "SELECT brigade_name, COUNT(*) AS c FROM student_brigades "
-            "WHERE brigade_name <> '' GROUP BY brigade_name ORDER BY c DESC, brigade_name ASC LIMIT 200"
+            "WHERE status = 'approved' AND brigade_name <> '' "
+            "GROUP BY brigade_name ORDER BY c DESC, brigade_name ASC LIMIT 200"
         ).all()
     )
     names = []
@@ -1230,8 +1245,8 @@ def _brigades_payload(tg_id):
         }
     return {
         'ok': True,
-        'count': len(items),
-        'days': sum(item['days'] for item in items),
+        'count': approved_count,
+        'days': approved_days,
         'year': year,
         'year_count': year_count,
         'year_days': year_days,
@@ -1434,13 +1449,12 @@ def add_brigade():
     run_sync(
         db.prepare(
             'INSERT INTO student_brigades '
-            '(tg_id, direction, brigade_name, workplace, position, started_on, ended_on, days, created_at) '
-            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            '(tg_id, direction, brigade_name, workplace, position, started_on, ended_on, days, status, created_at) '
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)"
         )
         .bind(tg_id, direction, brigade_name, workplace, position, started_on, ended_on, days, now_iso)
         .run()
     )
-    _sync_achievements(tg_id, notify=True)
     return jsonify(_brigades_payload(tg_id))
 
 
@@ -1449,16 +1463,111 @@ def delete_brigade(brigade_id):
     tg_id, err = _auth_required()
     if err is not None:
         return err
+    return jsonify({'ok': False, 'error': 'Записи отправлены на верификацию и не могут быть удалены'}), 403
+
+
+def _brigade_admin_item(row):
+    direction = str(getattr(row, 'direction', '') or '')
+    status = str(getattr(row, 'status', '') or 'pending')
+    if status not in BRIGADE_STATUSES:
+        status = 'pending'
+    course = getattr(row, 'course', None)
+    return {
+        'id': int(getattr(row, 'id', 0) or 0),
+        'tg_id': int(getattr(row, 'tg_id', 0) or 0),
+        'direction': direction,
+        'direction_label': BRIGADE_DIRECTIONS.get(direction, direction),
+        'brigade_name': getattr(row, 'brigade_name', '') or '',
+        'workplace': getattr(row, 'workplace', '') or '',
+        'position': getattr(row, 'position', '') or '',
+        'started_on': getattr(row, 'started_on', '') or '',
+        'ended_on': getattr(row, 'ended_on', '') or '',
+        'days': int(getattr(row, 'days', 0) or 0),
+        'status': status,
+        'created_at': getattr(row, 'created_at', None),
+        'reviewed_at': getattr(row, 'reviewed_at', None),
+        'full_name': getattr(row, 'full_name', '') or '',
+        'group_name': getattr(row, 'group_name', '') or '',
+        'course': int(course) if course is not None else None,
+        'faculty': getattr(row, 'faculty', '') or '',
+        'brsm_ticket': getattr(row, 'brsm_ticket', '') or '',
+    }
+
+
+@app.get('/api/admin/brigades')
+def admin_brigades_list():
+    actor, err = _admin_required()
+    if err is not None:
+        return err
+    status_filter = (request.args.get('status') or 'pending').strip().lower()
+    if status_filter not in BRIGADE_STATUSES + ('all',):
+        return jsonify({'ok': False, 'error': 'Некорректный статус'}), 400
     db = _db()
-    existing = run_sync(
-        db.prepare('SELECT id FROM student_brigades WHERE id = ? AND tg_id = ?').bind(brigade_id, tg_id).first()
+    res = run_sync(
+        db.prepare(
+            'SELECT b.id, b.tg_id, b.direction, b.brigade_name, b.workplace, b.position, b.started_on, '
+            'b.ended_on, b.days, b.status, b.created_at, b.reviewed_at, '
+            'p.full_name, p.group_name, p.course, p.faculty, p.brsm_ticket '
+            'FROM student_brigades b LEFT JOIN profiles p ON p.tg_id = b.tg_id '
+            "WHERE (? = 'all' OR b.status = ?) "
+            "ORDER BY CASE b.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END, "
+            'b.created_at DESC, b.id DESC LIMIT 300'
+        )
+        .bind(status_filter, status_filter)
+        .all()
     )
-    if existing is None:
-        return jsonify({'ok': False, 'error': 'Запись не найдена'}), 404
+    items = [_brigade_admin_item(row) for row in (getattr(res, 'results', res) or [])]
+    counts_res = run_sync(
+        db.prepare('SELECT status, COUNT(*) AS c FROM student_brigades GROUP BY status').all()
+    )
+    counts = {'pending': 0, 'approved': 0, 'rejected': 0, 'all': 0}
+    for row in (getattr(counts_res, 'results', counts_res) or []):
+        key = str(getattr(row, 'status', '') or 'pending')
+        count = int(getattr(row, 'c', 0) or 0)
+        if key in counts:
+            counts[key] += count
+            counts['all'] += count
+        else:
+            counts['pending'] += count
+            counts['all'] += count
+    return jsonify({'ok': True, 'items': items, 'counts': counts})
+
+
+def _review_brigade(brigade_id, new_status, audit_action):
+    actor, err = _admin_required()
+    if err is not None:
+        return err
+    db = _db()
+    row = run_sync(
+        db.prepare('SELECT id, tg_id FROM student_brigades WHERE id = ?').bind(brigade_id).first()
+    )
+    if row is None:
+        return jsonify({'ok': False, 'error': 'Заявка не найдена'}), 404
+    now_iso = _iso_utc(_now_utc())
     run_sync(
-        db.prepare('DELETE FROM student_brigades WHERE id = ? AND tg_id = ?').bind(brigade_id, tg_id).run()
+        db.prepare(
+            'UPDATE student_brigades SET status = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?'
+        )
+        .bind(new_status, actor, now_iso, brigade_id)
+        .run()
     )
-    return jsonify(_brigades_payload(tg_id))
+    _audit(actor, audit_action, 'brigade', brigade_id)
+    if new_status == 'approved':
+        try:
+            _sync_achievements(int(getattr(row, 'tg_id', 0) or 0), notify=True)
+        except Exception as exc:
+            _log.warning('Brigade achievements sync failed: %s', type(exc).__name__)
+    return jsonify({'ok': True, 'id': brigade_id, 'status': new_status})
+
+
+@app.post('/api/admin/brigades/<int:brigade_id>/approve')
+def admin_approve_brigade(brigade_id):
+    return _review_brigade(brigade_id, 'approved', 'brigade.approve')
+
+
+@app.post('/api/admin/brigades/<int:brigade_id>/reject')
+def admin_reject_brigade(brigade_id):
+    return _review_brigade(brigade_id, 'rejected', 'brigade.reject')
 
 
 @app.get('/api/events')
@@ -2024,7 +2133,8 @@ def _compute_stats(tg_id):
     directions = max((len(keys) for keys in month_directions.values()), default=0)
     brigade_row = run_sync(
         db.prepare(
-            'SELECT COUNT(*) AS c, COALESCE(SUM(days), 0) AS d FROM student_brigades WHERE tg_id = ?'
+            "SELECT COUNT(*) AS c, COALESCE(SUM(days), 0) AS d FROM student_brigades "
+            "WHERE tg_id = ? AND status = 'approved'"
         )
         .bind(tg_id)
         .first()

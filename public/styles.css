@@ -3007,6 +3007,51 @@ html.theme-animating * {
   width: auto;
 }
 
+.brigade-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-6);
+}
+
+.brigade-status.is-pending {
+  background: var(--gold-soft);
+  color: var(--badge-soon-ink);
+}
+
+.brigade-status.is-approved {
+  background: var(--tint);
+  color: var(--success-ink);
+}
+
+.brigade-status.is-rejected {
+  background: var(--red-soft);
+  color: var(--badge-cancel-ink);
+}
+
+.admin-item .brigade-status.is-approved {
+  color: var(--success-ink);
+}
+
+.admin-item .brigade-status.is-pending {
+  color: var(--badge-soon-ink);
+}
+
+.admin-item .brigade-status.is-rejected {
+  color: var(--badge-cancel-ink);
+}
+
+.admin-brigade-tabs {
+  margin-bottom: var(--s-14);
+}
+
+.sheet .brigade-status {
+  justify-self: start;
+}
+
+.sheet .admin-item {
+  margin-bottom: var(--s-12);
+}
+
 .points-hero {
   display: grid;
   gap: var(--s-4);

@@ -56,6 +56,11 @@
     service: 'Сервисный',
     other: 'Другой'
   };
+  const BRIGADE_STATUS_LABELS = {
+    pending: 'На проверке',
+    approved: 'Подтверждено',
+    rejected: 'Отклонено'
+  };
   const ICON_SUN = '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>';
   const ICON_MOON = '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
 
@@ -4816,7 +4821,7 @@
             '<div class="cell"><span class="ic">' + icon(ICON_CALENDAR) + '</span><div class="body"><label for="brigStarted">Начало работы</label><input id="brigStarted" name="started_on" type="date" inputmode="numeric"></div></div>' +
             '<div class="cell"><span class="ic">' + icon(ICON_CALENDAR) + '</span><div class="body"><label for="brigEnded">Окончание работы</label><input id="brigEnded" name="ended_on" type="date" inputmode="numeric"></div></div>' +
           '</div>' +
-          '<p class="form-hint">Количество дней рассчитается автоматически, оба дня включаются в счёт.</p>' +
+          '<p class="form-hint">Количество дней рассчитается автоматически, оба дня включаются в счёт. Дни и отряды засчитаются после подтверждения администратором.</p>' +
           '<div class="brigade-submit"><button type="submit" class="btn btn-primary btn-block" id="brigSave">Отправить на верификацию</button></div>' +
         '</form>' +
         '<div id="brigListWrap" class="hidden">' +
@@ -4879,38 +4884,15 @@
       listWrap.classList.toggle('hidden', !items.length);
       listEl.innerHTML = '';
       items.forEach(item => {
+        const status = BRIGADE_STATUS_LABELS[item.status] ? item.status : 'pending';
         const node = el('div', 'admin-item brigade-item');
-        node.appendChild(el('span', 'role-badge', item.direction_label));
+        const badges = el('div', 'brigade-badges');
+        badges.appendChild(el('span', 'role-badge', item.direction_label));
+        badges.appendChild(el('span', 'role-badge brigade-status is-' + status, BRIGADE_STATUS_LABELS[status]));
+        node.appendChild(badges);
         node.appendChild(el('strong', '', item.brigade_name));
         node.appendChild(el('span', '', item.workplace + ' · ' + item.position));
         node.appendChild(el('span', '', formatIsoDate(item.started_on) + ' — ' + formatIsoDate(item.ended_on) + ' · ' + item.days + ' ' + plural(item.days, ['день', 'дня', 'дней'])));
-        const actions = el('div', 'row-actions');
-        const delBtn = el('button', 'btn btn-sm btn-danger', 'Удалить');
-        delBtn.type = 'button';
-        delBtn.addEventListener('click', async () => {
-          const ok = await openConfirm({
-            title: 'Удалить запись?',
-            text: 'Запись о работе в отряде «' + item.brigade_name + '» будет удалена.',
-            okLabel: 'Удалить',
-            cancelLabel: 'Отмена'
-          });
-          if (!ok) return;
-          setLoading(delBtn, true);
-          try {
-            const data = await apiJson('/api/brigades/' + item.id, { method: 'DELETE' });
-            if (!alive.value) return;
-            apply(data);
-            haptic('success');
-            showToast('Запись удалена');
-          } catch (err) {
-            if (!alive.value) return;
-            setLoading(delBtn, false);
-            haptic('error');
-            showToast(err.message || 'Не удалось удалить', true);
-          }
-        });
-        actions.appendChild(delBtn);
-        node.appendChild(actions);
         listEl.appendChild(node);
       });
     }
@@ -4999,7 +4981,7 @@
         form.reset();
         dirSelect.classList.add('is-empty');
         haptic('success');
-        showToast('Работа добавлена');
+        showToast('Заявка отправлена на верификацию');
       } catch (err) {
         if (!alive.value) return;
         setLoading(submitBtn, false);
@@ -5056,6 +5038,7 @@
             ['people', 'Люди', 'Поиск по ФИО, билету, группе и телефону', '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>'],
             ['organizers', 'Организаторы', 'Текущие организаторы и снятие роли', '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.4c2 .7 3.5 2.4 3.5 5.6"/>'],
             ['events', 'События', 'Все мероприятия, редактирование и отмена', '<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>'],
+            ['brigades', 'Верификация студотрядов', 'Заявки студентов: подтверждение отрядов и дней работы', '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/><path d="M4 7l5-5 4 4 6-5"/>'],
             ['stats', 'Статистика', 'Регистрации, факультеты, курсы и посещаемость', '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'],
             ['audit', 'Журнал', 'Последние действия администраторов и организаторов', '<path d="M6 3h9l4 4v14H6zM15 3v4h4M9 12h7M9 16h7"/>'],
             ['export', 'Экспорт', 'Выгрузка пользователей и посещаемости в CSV', '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>']
@@ -5294,6 +5277,131 @@
         }
       }
       loadEventsAdmin();
+      ctx.restoreScroll();
+      return () => { alive.value = false; clearSheets(); };
+    }
+
+    if (section === 'brigades') {
+      shell('Верификация студенческих отрядов', 'Заявки студентов: подтверждение отрядов и дней работы', skeletonHtml());
+      let currentFilter = 'pending';
+      const filters = [
+        ['pending', 'На проверке'],
+        ['approved', 'Подтверждённые'],
+        ['rejected', 'Отклонённые'],
+        ['all', 'Все']
+      ];
+      function statusBadge(status) {
+        const key = BRIGADE_STATUS_LABELS[status] ? status : 'pending';
+        return el('span', 'role-badge brigade-status is-' + key, BRIGADE_STATUS_LABELS[key]);
+      }
+      function openReviewSheet(item) {
+        const sheet = el('div', 'sheet');
+        sheet.setAttribute('role', 'dialog');
+        sheet.setAttribute('aria-modal', 'true');
+        sheet.setAttribute('aria-labelledby', 'brigadeReviewTitle');
+        sheet.appendChild(el('div', 'grab'));
+        sheet.appendChild(sheetHeader('Заявка на верификацию', 'brigadeReviewTitle'));
+        const card = el('div', 'admin-item');
+        card.appendChild(el('strong', '', item.full_name || 'Без имени'));
+        card.appendChild(statusBadge(item.status));
+        card.appendChild(el('span', '', 'Группа: ' + (item.group_name || '—') + ' · курс: ' + (item.course || '—')));
+        card.appendChild(el('span', '', 'Факультет: ' + (item.faculty || '—')));
+        card.appendChild(el('span', '', 'Номер билета: ' + (item.brsm_ticket || '—')));
+        card.appendChild(el('strong', '', item.direction_label + ' · ' + item.brigade_name));
+        card.appendChild(el('span', '', 'Место работы: ' + item.workplace));
+        card.appendChild(el('span', '', 'Вид работы: ' + item.position));
+        card.appendChild(el('span', '', 'Период: ' + formatBirthDate(item.started_on) + ' — ' + formatBirthDate(item.ended_on) + ' (' + item.days + ' дн.)'));
+        if (item.created_at) card.appendChild(el('span', '', 'Отправлено: ' + formatFullDate(item.created_at)));
+        if (item.reviewed_at) card.appendChild(el('span', '', 'Проверено: ' + formatFullDate(item.reviewed_at)));
+        sheet.appendChild(card);
+        const actions = el('div', 'sheet-actions');
+        async function review(action, btn) {
+          setLoading(btn, true);
+          try {
+            await apiJson('/api/admin/brigades/' + item.id + '/' + action, { method: 'POST' });
+            if (!alive.value) return;
+            closeSheet(sheet);
+            haptic('success');
+            showToast(action === 'approve' ? 'Заявка подтверждена' : 'Заявка отклонена');
+            loadBrigades();
+          } catch (err) {
+            if (!alive.value) return;
+            setLoading(btn, false);
+            haptic('error');
+            showToast(err.message || 'Не удалось сохранить', true);
+          }
+        }
+        if (item.status !== 'approved') {
+          const approveBtn = el('button', 'btn btn-primary', 'Подтвердить');
+          approveBtn.type = 'button';
+          approveBtn.id = 'brigadeApprove';
+          approveBtn.addEventListener('click', () => review('approve', approveBtn));
+          actions.appendChild(approveBtn);
+        }
+        if (item.status !== 'rejected') {
+          const rejectBtn = el('button', 'btn btn-danger', 'Отклонить');
+          rejectBtn.type = 'button';
+          rejectBtn.id = 'brigadeReject';
+          rejectBtn.addEventListener('click', () => review('reject', rejectBtn));
+          actions.appendChild(rejectBtn);
+        }
+        const closeBtn = el('button', 'btn btn-secondary', 'Закрыть');
+        closeBtn.type = 'button';
+        closeBtn.addEventListener('click', () => closeSheet(sheet));
+        actions.appendChild(closeBtn);
+        sheet.appendChild(actions);
+        openSheet(sheet);
+      }
+      async function loadBrigades() {
+        const tabsEl = container.querySelector('#brigTabs');
+        const listEl = container.querySelector('#adminBrigades');
+        if (!tabsEl || !listEl) return;
+        listEl.innerHTML = skeletonHtml();
+        try {
+          const data = await apiJson('/api/admin/brigades?status=' + encodeURIComponent(currentFilter));
+          if (!alive.value) return;
+          const counts = data.counts || {};
+          tabsEl.innerHTML = '';
+          filters.forEach(f => {
+            const count = f[0] === 'all' ? Number(counts.all) || 0 : Number(counts[f[0]]) || 0;
+            const btn = el('button', 'btn btn-sm ' + (currentFilter === f[0] ? 'btn-primary' : 'btn-secondary'), f[1] + ' (' + count + ')');
+            btn.type = 'button';
+            btn.addEventListener('click', () => {
+              if (currentFilter === f[0]) return;
+              currentFilter = f[0];
+              loadBrigades();
+            });
+            tabsEl.appendChild(btn);
+          });
+          listEl.innerHTML = '';
+          if (!data.items.length) {
+            listEl.appendChild(el('div', 'state', currentFilter === 'pending' ? 'Заявок на проверку нет' : 'Записей нет'));
+          }
+          data.items.forEach(item => {
+            const node = el('div', 'admin-item brigade-review-item');
+            node.appendChild(statusBadge(item.status));
+            node.appendChild(el('strong', '', item.full_name || 'Без имени'));
+            node.appendChild(el('span', '', (item.group_name || '—') + ' · билет ' + (item.brsm_ticket || '—')));
+            node.appendChild(el('span', '', item.direction_label + ' · ' + item.brigade_name));
+            node.appendChild(el('span', '', item.workplace + ' · ' + item.position));
+            node.appendChild(el('span', '', formatBirthDate(item.started_on) + ' — ' + formatBirthDate(item.ended_on) + ' · ' + item.days + ' дн.'));
+            const actions = el('div', 'row-actions');
+            const openBtn = el('button', 'btn btn-sm btn-secondary', 'Открыть форму');
+            openBtn.type = 'button';
+            openBtn.addEventListener('click', () => openReviewSheet(item));
+            actions.appendChild(openBtn);
+            node.appendChild(actions);
+            listEl.appendChild(node);
+          });
+        } catch (err) {
+          if (alive.value) showError(err);
+        }
+      }
+      container.innerHTML = backLink(base) +
+        '<header class="top"><h1>Верификация студенческих отрядов</h1><p>Заявки студентов: подтверждение отрядов и дней работы</p></header>' +
+        '<div class="row-actions admin-brigade-tabs" id="brigTabs"></div>' +
+        '<div class="admin-list" id="adminBrigades"></div>';
+      loadBrigades();
       ctx.restoreScroll();
       return () => { alive.value = false; clearSheets(); };
     }
