@@ -1049,6 +1049,11 @@
     return p.day + ' ' + MONTHS_FULL[p.month - 1] + ' ' + p.year + ', ' + weekday + ', ' + p.hour + ':' + p.minute;
   }
 
+  function formatDateTimeShort(iso) {
+    const p = zonedParts(iso);
+    return p.day + ' ' + MONTHS_FULL[p.month - 1] + ' ' + p.year + ', ' + p.hour + ':' + p.minute;
+  }
+
   function formatPhoneDisplay(raw) {
     const digits = String(raw || '').replace(/\D/g, '');
     if (digits.length !== 12) return String(raw || '');
@@ -4570,6 +4575,8 @@
       '<section class="state hidden" id="pointsError"><strong>Не удалось загрузить данные</strong><span>Проверьте соединение и попробуйте ещё раз.</span><div class="state-actions"><button type="button" class="btn btn-secondary" id="pointsRetry">Повторить</button><a class="btn btn-secondary" id="pointsSupport" href="' + supportUrl({ type: 'bug', screen: 'points', code: 'NO_CONNECTION' }) + '">Написать в поддержку</a></div></section>' +
       '<div id="pointsContent" class="hidden">' +
         '<section class="points-hero"><span>Ваши баллы активности</span><strong id="pointsMine">0</strong></section>' +
+        '<h2 class="section-title">История начислений</h2>' +
+        '<div id="pointsHistory" class="points-history"></div>' +
         '<h2 class="section-title">Рейтинг</h2>' +
         '<div id="pointsRating" class="points-rating"></div>' +
         '<div id="pointsAwardWrap" class="hidden">' +
@@ -4590,6 +4597,7 @@
       '</div>';
 
     const ratingEl = container.querySelector('#pointsRating');
+    const historyEl = container.querySelector('#pointsHistory');
     const awardWrap = container.querySelector('#pointsAwardWrap');
     const form = container.querySelector('#pointsForm');
     const searchInput = container.querySelector('#pointsSearch');
@@ -4605,6 +4613,24 @@
       const m = Math.abs(n) % 10;
       const h = Math.abs(n) % 100;
       return h > 10 && h < 20 ? forms[2] : (m === 1 ? forms[0] : (m > 1 && m < 5 ? forms[1] : forms[2]));
+    }
+
+    function renderHistory(history) {
+      historyEl.innerHTML = '';
+      if (!Array.isArray(history) || !history.length) {
+        historyEl.innerHTML = '<section class="state points-empty"><strong>Начислений пока нет</strong><span>Здесь появятся баллы, которые вам начислили организаторы, с причиной и датой.</span></section>';
+        return;
+      }
+      history.forEach(item => {
+        const value = Number(item.points) || 0;
+        const node = el('div', 'points-history-item');
+        const head = el('div', 'points-history-head');
+        head.appendChild(el('strong', 'points-history-value', (value > 0 ? '+' : '') + value + ' ' + plural(value, ['балл', 'балла', 'баллов'])));
+        head.appendChild(el('span', 'points-history-date', item.created_at ? formatDateTimeShort(item.created_at) : ''));
+        node.appendChild(head);
+        node.appendChild(el('p', 'points-history-reason' + (item.reason ? '' : ' is-empty'), item.reason || 'Без комментария'));
+        historyEl.appendChild(node);
+      });
     }
 
     function renderRating(rating) {
@@ -4696,6 +4722,7 @@
 
     function apply(data) {
       container.querySelector('#pointsMine').textContent = String(Number(data.my_points) || 0);
+      renderHistory(data.history);
       renderRating(data.rating);
       awardWrap.classList.toggle('hidden', !data.can_award);
     }

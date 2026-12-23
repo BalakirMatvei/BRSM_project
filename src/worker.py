@@ -1288,7 +1288,25 @@ def _points_rating(tg_id):
             'points': int(getattr(row, 'total', 0) or 0),
             'is_me': row_tg_id == tg_id,
         })
-    return {'ok': True, 'my_points': my_points, 'rating': rating, 'can_award': _is_organizer(tg_id)}
+    hist_res = run_sync(
+        db.prepare(
+            'SELECT id, points, reason, created_at FROM activity_points '
+            'WHERE tg_id = ? ORDER BY id DESC LIMIT 100'
+        ).bind(tg_id).all()
+    )
+    hist_rows = getattr(hist_res, 'results', hist_res) or []
+    history = []
+    for row in hist_rows:
+        created = str(getattr(row, 'created_at', '') or '').strip()
+        if re.fullmatch(r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}', created):
+            created = created.replace(' ', 'T') + 'Z'
+        history.append({
+            'id': int(getattr(row, 'id', 0) or 0),
+            'points': int(getattr(row, 'points', 0) or 0),
+            'reason': getattr(row, 'reason', '') or '',
+            'created_at': created,
+        })
+    return {'ok': True, 'my_points': my_points, 'rating': rating, 'history': history, 'can_award': _is_organizer(tg_id)}
 
 
 @app.get('/api/points')
