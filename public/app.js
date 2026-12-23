@@ -4823,16 +4823,6 @@
           '<h2 class="section-title">Мои записи</h2>' +
           '<div class="admin-list" id="brigList"></div>' +
         '</div>' +
-        '<section class="brigade-verify" id="brigVerify">' +
-          '<h2 class="section-title">Верификация</h2>' +
-          '<p class="brigade-verify-desc">Отправьте одну заявку со всеми записями за <span id="brigVerifyYear">' + currentYear + '</span> год в чат <strong>@' + SUPPORT_USERNAME + '</strong>. После проверки данные подтвердят.</p>' +
-          '<p class="form-hint" id="brigVerifyHint"></p>' +
-          '<div class="brigade-verify-actions">' +
-            '<button type="button" class="btn btn-primary btn-block" id="brigVerifySend">Отправить заявку на верификацию</button>' +
-            '<button type="button" class="btn btn-secondary btn-block" id="brigVerifyCopy">' + icon(ICON_COPY) + 'Скопировать текст заявки</button>' +
-          '</div>' +
-          '<p class="support-hint">Откроется чат с @' + SUPPORT_USERNAME + ' — нажмите «Отправить» в Telegram. Если текст не подставился, скопируйте его кнопкой выше.</p>' +
-        '</section>' +
       '</div>';
 
     const form = container.querySelector('#brigadeForm');
@@ -4841,13 +4831,8 @@
     const listEl = container.querySelector('#brigList');
     const nameInput = container.querySelector('#brigName');
     const namePickBtn = container.querySelector('#brigNamePick');
-    const verifyYearEl = container.querySelector('#brigVerifyYear');
-    const verifyHint = container.querySelector('#brigVerifyHint');
-    const verifySendBtn = container.querySelector('#brigVerifySend');
-    const verifyCopyBtn = container.querySelector('#brigVerifyCopy');
     let items = [];
     let names = [];
-    let profile = null;
     let year = new Date().getFullYear();
     let yearDaysValue = 0;
 
@@ -4930,56 +4915,9 @@
       });
     }
 
-    function yearItems() {
-      return items.filter(item => item.in_year === true);
-    }
-
-    function buildBrigadeVerifyMessage() {
-      const list = yearItems();
-      const fullName = profile && profile.full_name ? cleanProfileValue(profile.full_name) : '—';
-      const groupName = profile && profile.group_name ? cleanProfileValue(profile.group_name) : '—';
-      const lines = [];
-      lines.push('Заявка на верификацию студенческих отрядов');
-      lines.push('Год: ' + year);
-      lines.push('');
-      lines.push('Данные профиля:');
-      lines.push('ФИО: ' + fullName);
-      lines.push('Группа: ' + groupName);
-      if (profile && profile.course) lines.push('Курс: ' + profile.course);
-      if (profile && profile.faculty) lines.push('Факультет: ' + cleanProfileValue(profile.faculty));
-      lines.push('Номер билета: ' + (profile && profile.brsm_ticket ? cleanProfileValue(profile.brsm_ticket) : '—'));
-      lines.push('');
-      lines.push('Записи о работе:');
-      list.forEach((item, index) => {
-        lines.push((index + 1) + '. ' + item.direction_label + ' отряд «' + item.brigade_name + '»');
-        lines.push('Место работы: ' + item.workplace);
-        lines.push('Вид работы: ' + item.position);
-        lines.push('Период: ' + formatIsoDate(item.started_on) + ' — ' + formatIsoDate(item.ended_on) + ' (' + item.days + ' ' + plural(item.days, ['день', 'дня', 'дней']) + ')');
-        lines.push('');
-      });
-      lines.push('Итого за ' + year + ' год: ' + list.length + ' ' + plural(list.length, ['отряд', 'отряда', 'отрядов']) + ', ' + yearDaysValue + ' ' + plural(yearDaysValue, ['день', 'дня', 'дней']) + '.');
-      lines.push('');
-      lines.push('Прошу проверить данные.');
-      return lines.join('\n');
-    }
-
-    function updateVerify() {
-      const list = yearItems();
-      const has = list.length > 0;
-      verifyYearEl.textContent = String(year);
-      verifySendBtn.disabled = !has;
-      verifyCopyBtn.disabled = !has;
-      if (!has) {
-        verifyHint.textContent = 'Пока нет записей о работе в отрядах за ' + year + ' год. Добавьте работу, чтобы отправить заявку.';
-      } else {
-        verifyHint.textContent = 'К отправке: ' + list.length + ' ' + plural(list.length, ['запись', 'записи', 'записей']) + ' за ' + year + ' год · всего ' + yearDaysValue + ' ' + plural(yearDaysValue, ['день', 'дня', 'дней']) + ' работы.';
-      }
-    }
-
     function apply(data) {
       items = Array.isArray(data.items) ? data.items : [];
       names = Array.isArray(data.names) ? data.names : [];
-      profile = data.profile && typeof data.profile === 'object' ? data.profile : null;
       year = Number(data.year) || new Date().getFullYear();
       yearDaysValue = Number(data.year_days) || 0;
       const count = Number(data.count) || 0;
@@ -4996,7 +4934,6 @@
       container.querySelector('#brigYearDaysLabel').textContent = plural(yearDaysValue, ['день работы', 'дня работы', 'дней работы']);
       namePickBtn.classList.toggle('hidden', !names.length);
       renderList();
-      updateVerify();
     }
 
     async function load() {
@@ -5021,26 +4958,6 @@
     }
 
     container.querySelector('#brigRetry').addEventListener('click', load);
-
-    verifySendBtn.addEventListener('click', () => {
-      if (!yearItems().length) return;
-      const message = buildBrigadeVerifyMessage();
-      haptic('success');
-      openTelegramChat('https://t.me/' + SUPPORT_USERNAME + '?text=' + encodeURIComponent(message));
-      showToast('Чат с @' + SUPPORT_USERNAME + ' открыт — нажмите «Отправить»');
-    });
-
-    verifyCopyBtn.addEventListener('click', async () => {
-      if (!yearItems().length) return;
-      const ok = await copyToClipboard(buildBrigadeVerifyMessage());
-      if (ok) {
-        haptic('success');
-        showToast('Текст заявки скопирован');
-      } else {
-        haptic('error');
-        showToast('Не удалось скопировать текст', true);
-      }
-    });
 
     form.addEventListener('submit', async e => {
       e.preventDefault();

@@ -2995,35 +2995,6 @@ html.theme-animating * {
   background: var(--tint);
 }
 
-.brigade-verify {
-  margin-top: var(--s-22);
-  padding: var(--s-16);
-  border-radius: var(--radius-xl);
-  background: var(--surface);
-  box-shadow: var(--ui-ring), var(--ui-shadow);
-}
-
-.brigade-verify-desc {
-  margin: 0 0 var(--s-8);
-  font-size: var(--font-size-md);
-  line-height: 1.45;
-  color: var(--muted);
-}
-
-.brigade-verify-desc strong {
-  color: var(--ink);
-}
-
-.brigade-verify-actions {
-  display: grid;
-  gap: var(--s-10);
-  margin-top: var(--s-12);
-}
-
-.brigade-verify-actions .btn {
-  width: 100%;
-}
-
 .brigade-submit {
   margin-top: var(--s-16);
 }
