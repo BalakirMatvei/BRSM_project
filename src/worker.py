@@ -74,7 +74,7 @@ EVENT_KINDS = ('event', 'volunteer')
 EVENT_DIRECTIONS = {
     'volunteer': 'Волонтёрство',
     'dialogue': 'Диалог',
-    'quiz': 'Викторины',
+    'quiz': 'Викторина',
     'sport': 'Спорт',
     'party': 'Вечеринка',
 }
